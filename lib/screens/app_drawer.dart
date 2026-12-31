@@ -309,7 +309,6 @@ class _AppDrawerState extends ConsumerState<AppDrawer> {
                                 accent: accent,
                                 scrollController: scrollController,
                                 onLaunch: _launchAndClose,
-                                onCommandTap: _executeCommand,
                                 onLongPress: (app) => showAppActionSheet(
                                   context,
                                   ref,
@@ -525,7 +524,6 @@ class _DiscoverView extends StatelessWidget {
     required this.accent,
     required this.scrollController,
     required this.onLaunch,
-    required this.onCommandTap,
     required this.onLongPress,
   });
 
@@ -536,7 +534,6 @@ class _DiscoverView extends StatelessWidget {
   final AccentPalette accent;
   final ScrollController scrollController;
   final Future<void> Function(AppInfo) onLaunch;
-  final Future<void> Function(QuickCommandItem) onCommandTap;
   final ValueChanged<AppInfo> onLongPress;
 
   @override
@@ -551,31 +548,6 @@ class _DiscoverView extends StatelessWidget {
       controller: scrollController,
       padding: const EdgeInsets.only(bottom: 32),
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final cmd in kSystemCommands.take(4))
-                ActionChip(
-                  avatar: Icon(
-                    Icons.bolt_rounded,
-                    size: 14,
-                    color: accent.secondary,
-                  ),
-                  label: Text(cmd.title),
-                  backgroundColor: Colors.white.withValues(alpha: 0.06),
-                  side: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
-                  labelStyle: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 12,
-                  ),
-                  onPressed: () => unawaited(onCommandTap(cmd)),
-                ),
-            ],
-          ),
-        ),
         if (capsules.isNotEmpty) ...[
           const _SectionLabel(text: 'SESSION CAPSULES'),
           SizedBox(
