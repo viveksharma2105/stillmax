@@ -3,11 +3,39 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
 import '../services/app_service.dart';
 import '../state/app_list_provider.dart';
+import '../state/pro_providers.dart';
+
+const List<String> kWeatherStyles = [
+  'glass_card',
+  'ambient_orb',
+  'minimal_type',
+  'neon_pill',
+];
+
+String _nextWeatherStyle(String current) {
+  final idx = kWeatherStyles.indexOf(current);
+  if (idx < 0) return kWeatherStyles.first;
+  return kWeatherStyles[(idx + 1) % kWeatherStyles.length];
+}
+
+Color _conditionAccent(String code) {
+  if (code == '113') return const Color(0xFFFFB74D); // clear sun gold
+  if (code == '200' || code.startsWith('38') || code.startsWith('39')) {
+    return const Color(0xFFA78BFA); // thunder violet
+  }
+  if (code.startsWith('29') ||
+      code.startsWith('30') ||
+      code.startsWith('35')) {
+    return const Color(0xFF38BDF8); // rain sky blue
+  }
+  return const Color(0xFF93C5FD); // clouds / calm frost
+}
 
 class WeatherInfo {
   const WeatherInfo({
@@ -390,8 +418,9 @@ class _WeatherWidgetState extends ConsumerState<WeatherWidget> {
   Widget build(BuildContext context) {
     final weather = ref.watch(weatherInfoProvider).valueOrNull;
     final isRefreshing = ref.watch(weatherRefreshingProvider);
+    final weatherStyle =
+        ref.watch(proConfigProvider).valueOrNull?.weatherStyle ?? 'glass_card';
 
-    // Listen for new data and reset refreshing state
     ref.listen<AsyncValue<WeatherInfo?>>(weatherInfoProvider, (previous, next) {
       if (next.hasValue && next.value != null && isRefreshing) {
         ref.read(weatherRefreshingProvider.notifier).state = false;
@@ -406,61 +435,319 @@ class _WeatherWidgetState extends ConsumerState<WeatherWidget> {
         : '${weather.temperatureC.round()}°';
     final condition = weather?.shortCondition ?? 'LOADING';
     final cityName = weather?.cityName;
+    final accent = _conditionAccent(weather?.conditionCode ?? '116');
 
     return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTap: () async {
         ref.read(weatherRefreshingProvider.notifier).state = true;
         await _ensureLocationPermissionAndRefresh();
       },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(24),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            isRefreshing
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                    ),
-                  )
-                : Text(emoji, style: const TextStyle(fontSize: 20)),
-            const SizedBox(height: 2),
-            Text(
-              tempLabel,
-              style: const TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-                color: Colors.white,
-              ),
+      onDoubleTap: () async {
+        unawaited(HapticFeedback.selectionClick());
+        await ref
+            .read(proConfigProvider.notifier)
+            .setWeatherStyle(_nextWeatherStyle(weatherStyle));
+      },
+      child: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 220),
+        child: KeyedSubtree(
+          key: ValueKey<String>(weatherStyle),
+          child: switch (weatherStyle) {
+            'ambient_orb' => _buildAmbientOrb(
+              emoji: emoji,
+              tempLabel: tempLabel,
+              cityName: cityName,
+              condition: condition,
+              isRefreshing: isRefreshing,
+              accent: accent,
             ),
-            if (cityName != null && cityName.isNotEmpty) ...[
-              const SizedBox(height: 1),
-              Text(
-                cityName,
-                style: TextStyle(
-                  fontSize: 11,
-                  color: Colors.white.withValues(alpha: 0.6),
-                ),
-              ),
-            ],
+            'minimal_type' => _buildMinimalType(
+              emoji: emoji,
+              tempLabel: tempLabel,
+              cityName: cityName,
+              condition: condition,
+              isRefreshing: isRefreshing,
+              accent: accent,
+            ),
+            'neon_pill' => _buildHorizonPill(
+              emoji: emoji,
+              tempLabel: tempLabel,
+              cityName: cityName,
+              condition: condition,
+              isRefreshing: isRefreshing,
+              accent: accent,
+            ),
+            _ => _buildGlassCard(
+              emoji: emoji,
+              tempLabel: tempLabel,
+              cityName: cityName,
+              condition: condition,
+              isRefreshing: isRefreshing,
+              accent: accent,
+            ),
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLoader(Color color, {double size = 18}) => SizedBox(
+    width: size,
+    height: size,
+    child: CircularProgressIndicator(
+      strokeWidth: 2,
+      valueColor: AlwaysStoppedAnimation<Color>(color),
+    ),
+  );
+
+  Widget _buildGlassCard({
+    required String emoji,
+    required String tempLabel,
+    required String? cityName,
+    required String condition,
+    required bool isRefreshing,
+    required Color accent,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            accent.withValues(alpha: 0.16),
+            Colors.white.withValues(alpha: 0.08),
+          ],
+        ),
+        border: Border.all(
+          color: accent.withValues(alpha: 0.28),
+          width: 1,
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          isRefreshing
+              ? _buildLoader(Colors.white, size: 20)
+              : Text(emoji, style: const TextStyle(fontSize: 20)),
+          const SizedBox(height: 2),
+          Text(
+            tempLabel,
+            style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: Colors.white,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+          if (cityName != null && cityName.isNotEmpty) ...[
             const SizedBox(height: 1),
             Text(
-              condition,
+              cityName,
               style: TextStyle(
-                fontSize: 12,
-                color: Colors.white.withValues(alpha: 0.65),
+                fontSize: 10.5,
+                color: Colors.white.withValues(alpha: 0.62),
               ),
             ),
           ],
+          const SizedBox(height: 1),
+          Text(
+            condition,
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.8,
+              color: accent.withValues(alpha: 0.9),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Theme 2: Circular atmospheric weather dial with glowing condition ring.
+  Widget _buildAmbientOrb({
+    required String emoji,
+    required String tempLabel,
+    required String? cityName,
+    required String condition,
+    required bool isRefreshing,
+    required Color accent,
+  }) {
+    return Container(
+      width: 96,
+      height: 96,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: RadialGradient(
+          center: const Alignment(-0.3, -0.35),
+          colors: [
+            accent.withValues(alpha: 0.26),
+            const Color(0xCC11131C),
+            const Color(0xE60A0B10),
+          ],
         ),
+        border: Border.all(color: accent.withValues(alpha: 0.55), width: 1.5),
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          isRefreshing
+              ? _buildLoader(accent, size: 16)
+              : Text(emoji, style: const TextStyle(fontSize: 17)),
+          Text(
+            tempLabel,
+            style: const TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.w800,
+              color: Colors.white,
+              height: 1.08,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+          Text(
+            (cityName != null && cityName.isNotEmpty) ? cityName : condition,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 9.5,
+              fontWeight: FontWeight.w600,
+              color: Colors.white.withValues(alpha: 0.65),
+              letterSpacing: 0.4,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Theme 3: Frameless editorial typography — zero box, ultra clean!
+  Widget _buildMinimalType({
+    required String emoji,
+    required String tempLabel,
+    required String? cityName,
+    required String condition,
+    required bool isRefreshing,
+    required Color accent,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 4, right: 2),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 6, right: 6),
+                child: isRefreshing
+                    ? _buildLoader(accent, size: 14)
+                    : Text(emoji, style: const TextStyle(fontSize: 18)),
+              ),
+              Text(
+                tempLabel,
+                style: const TextStyle(
+                  fontSize: 38,
+                  fontWeight: FontWeight.w300,
+                  color: Colors.white,
+                  height: 0.96,
+                  letterSpacing: -1.5,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            condition,
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.4,
+              color: accent,
+            ),
+          ),
+          if (cityName != null && cityName.isNotEmpty)
+            Text(
+              cityName.toUpperCase(),
+              style: TextStyle(
+                fontSize: 9.5,
+                letterSpacing: 1.1,
+                color: Colors.white.withValues(alpha: 0.52),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// Theme 4: Sleek compact horizontal horizon pill reactive to sky condition.
+  Widget _buildHorizonPill({
+    required String emoji,
+    required String tempLabel,
+    required String? cityName,
+    required String condition,
+    required bool isRefreshing,
+    required Color accent,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(999),
+        gradient: LinearGradient(
+          colors: [
+            accent.withValues(alpha: 0.24),
+            const Color(0xB811131C),
+          ],
+        ),
+        border: Border.all(color: accent.withValues(alpha: 0.45), width: 1.1),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          isRefreshing
+              ? _buildLoader(accent, size: 15)
+              : Text(emoji, style: const TextStyle(fontSize: 17)),
+          const SizedBox(width: 7),
+          Text(
+            tempLabel,
+            style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: Colors.white,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+          const SizedBox(width: 7),
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                condition,
+                style: TextStyle(
+                  fontSize: 9,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.7,
+                  color: accent,
+                ),
+              ),
+              if (cityName != null && cityName.isNotEmpty)
+                Text(
+                  cityName,
+                  style: TextStyle(
+                    fontSize: 9,
+                    color: Colors.white.withValues(alpha: 0.65),
+                  ),
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }

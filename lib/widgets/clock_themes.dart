@@ -146,10 +146,9 @@ class _AuroraWaveClock extends StatelessWidget {
   final double secProgress;
 
   static const _auroraStops = <Color>[
-    Color(0xFFFF6EC7), // electric rose
-    Color(0xFFA855F7), // neon violet
-    Color(0xFF38BDF8), // arctic cyan
-    Color(0xFF34D399), // northern emerald
+    Color(0xFFF8FAFC), // crisp starlight white
+    Color(0xFFE2D1F9), // soft pearl lavender
+    Color(0xFF93C5FD), // calm glacier blue
   ];
 
   @override
@@ -164,24 +163,24 @@ class _AuroraWaveClock extends StatelessWidget {
           children: [
             Stack(
               children: [
-                // Subtle soft glow behind gradient digits
+                // Delicate restrained backdrop separation shadow for high readability
                 Text(
                   '$hh:$mm',
                   style: TextStyle(
                     fontSize: 84,
                     fontWeight: FontWeight.w800,
                     height: 0.94,
-                    letterSpacing: -3.2,
+                    letterSpacing: -3.0,
                     color: Colors.transparent,
                     shadows: [
                       Shadow(
-                        color: const Color(0xFFFF6EC7).withValues(alpha: 0.34),
-                        blurRadius: 26,
+                        color: Colors.black.withValues(alpha: 0.45),
+                        blurRadius: 12,
+                        offset: const Offset(0, 3),
                       ),
                       Shadow(
-                        color: const Color(0xFF38BDF8).withValues(alpha: 0.30),
-                        blurRadius: 34,
-                        offset: const Offset(18, 4),
+                        color: const Color(0xFF93C5FD).withValues(alpha: 0.14),
+                        blurRadius: 16,
                       ),
                     ],
                     fontFeatures: const [FontFeature.tabularFigures()],
@@ -190,10 +189,10 @@ class _AuroraWaveClock extends StatelessWidget {
                 ShaderMask(
                   blendMode: BlendMode.srcIn,
                   shaderCallback: (bounds) => const LinearGradient(
-                    begin: Alignment.topLeft,
+                    begin: Alignment.topCenter,
                     end: Alignment.bottomRight,
                     colors: _auroraStops,
-                    stops: [0.0, 0.36, 0.72, 1.0],
+                    stops: [0.0, 0.56, 1.0],
                   ).createShader(bounds),
                   child: Text(
                     '$hh:$mm',
@@ -201,7 +200,7 @@ class _AuroraWaveClock extends StatelessWidget {
                       fontSize: 84,
                       fontWeight: FontWeight.w800,
                       height: 0.94,
-                      letterSpacing: -3.2,
+                      letterSpacing: -3.0,
                       color: Colors.white,
                       fontFeatures: [FontFeature.tabularFigures()],
                     ),
@@ -216,22 +215,17 @@ class _AuroraWaveClock extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(999),
-                  gradient: LinearGradient(
-                    colors: [
-                      const Color(0xFFFF6EC7).withValues(alpha: 0.22),
-                      const Color(0xFF38BDF8).withValues(alpha: 0.22),
-                    ],
-                  ),
+                  color: Colors.white.withValues(alpha: 0.08),
                   border: Border.all(
-                    color: const Color(0xFF38BDF8).withValues(alpha: 0.45),
+                    color: const Color(0xFF93C5FD).withValues(alpha: 0.35),
                   ),
                 ),
                 child: Text(
                   ss,
                   style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w800,
-                    color: Color(0xFFCCFBF1),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFFE2E8F0),
                     fontFeatures: [FontFeature.tabularFigures()],
                   ),
                 ),
@@ -242,7 +236,7 @@ class _AuroraWaveClock extends StatelessWidget {
         const SizedBox(height: 6),
         SizedBox(
           width: 224,
-          height: 2.8,
+          height: 2.4,
           child: ClipRRect(
             borderRadius: BorderRadius.circular(99),
             child: Stack(
@@ -286,8 +280,8 @@ class _NeonGlassClock extends StatelessWidget {
   Widget build(BuildContext context) {
     final strokePaint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.4
-      ..color = primary;
+      ..strokeWidth = 1.8
+      ..color = primary.withValues(alpha: 0.92);
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -308,8 +302,8 @@ class _NeonGlassClock extends StatelessWidget {
                 foreground: strokePaint,
                 shadows: [
                   Shadow(
-                    color: primary.withValues(alpha: 0.65),
-                    blurRadius: 18,
+                    color: primary.withValues(alpha: 0.22),
+                    blurRadius: 5,
                   ),
                 ],
                 fontFeatures: const [FontFeature.tabularFigures()],
@@ -322,7 +316,7 @@ class _NeonGlassClock extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 72,
                   fontWeight: FontWeight.w300,
-                  color: secondary.withValues(alpha: 0.8),
+                  color: secondary.withValues(alpha: 0.72),
                   height: 0.9,
                 ),
               ),
@@ -337,8 +331,8 @@ class _NeonGlassClock extends StatelessWidget {
                 letterSpacing: -2,
                 shadows: [
                   Shadow(
-                    color: secondary.withValues(alpha: 0.5),
-                    blurRadius: 20,
+                    color: secondary.withValues(alpha: 0.16),
+                    blurRadius: 6,
                   ),
                 ],
                 fontFeatures: const [FontFeature.tabularFigures()],

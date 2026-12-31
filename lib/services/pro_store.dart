@@ -20,6 +20,7 @@ class ProConfig {
     this.gestureOrbEnabled = true,
     this.ambientAuroraEnabled = true,
     this.biometricUnlockEnabled = true,
+    this.weatherStyle = 'glass_card',
     this.focusMode = FocusMode.all,
     this.distractionPackages = const <String>{},
     this.frictionPackages = const <String>{},
@@ -41,6 +42,7 @@ class ProConfig {
   final bool gestureOrbEnabled;
   final bool ambientAuroraEnabled;
   final bool biometricUnlockEnabled;
+  final String weatherStyle;
   final FocusMode focusMode;
   final Set<String> distractionPackages;
   final Set<String> frictionPackages;
@@ -65,6 +67,7 @@ class ProConfig {
     bool? gestureOrbEnabled,
     bool? ambientAuroraEnabled,
     bool? biometricUnlockEnabled,
+    String? weatherStyle,
     FocusMode? focusMode,
     Set<String>? distractionPackages,
     Set<String>? frictionPackages,
@@ -90,6 +93,7 @@ class ProConfig {
       ambientAuroraEnabled: ambientAuroraEnabled ?? this.ambientAuroraEnabled,
       biometricUnlockEnabled:
           biometricUnlockEnabled ?? this.biometricUnlockEnabled,
+      weatherStyle: weatherStyle ?? this.weatherStyle,
       focusMode: focusMode ?? this.focusMode,
       distractionPackages: distractionPackages ?? this.distractionPackages,
       frictionPackages: frictionPackages ?? this.frictionPackages,
@@ -118,6 +122,7 @@ class ProConfig {
     'gestureOrbEnabled': gestureOrbEnabled,
     'ambientAuroraEnabled': ambientAuroraEnabled,
     'biometricUnlockEnabled': biometricUnlockEnabled,
+    'weatherStyle': weatherStyle,
     'focusMode': focusMode.name,
     'distractionPackages': distractionPackages.toList()..sort(),
     'frictionPackages': frictionPackages.toList()..sort(),
@@ -206,6 +211,9 @@ class ProConfig {
       gestureOrbEnabled: json['gestureOrbEnabled'] != false,
       ambientAuroraEnabled: json['ambientAuroraEnabled'] != false,
       biometricUnlockEnabled: json['biometricUnlockEnabled'] != false,
+      weatherStyle: json['weatherStyle']?.toString().isNotEmpty == true
+          ? json['weatherStyle'].toString()
+          : 'glass_card',
       focusMode: parseMode(json['focusMode']?.toString()),
       distractionPackages: parseSet(json['distractionPackages']),
       frictionPackages: parseSet(json['frictionPackages']),
