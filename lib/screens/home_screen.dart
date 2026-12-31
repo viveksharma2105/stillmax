@@ -59,9 +59,9 @@ class _IndexedAppList {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
-  static const double _homeSidebarTouchWidth = 62.0;
-  static const double _homeSidebarItemWidth = 38.0;
-  static const double _homeSidebarEdgeActivationSlop = 34.0;
+  static const double _homeSidebarTouchWidth = 40.0;
+  static const double _homeSidebarItemWidth = 28.0;
+  static const double _homeSidebarEdgeActivationSlop = 12.0;
   static const double _sectionHeaderHeight = 30.0;
   static const double _appRowHeight = 64.0;
   static const String _miscSidebarLetter = '\$';
