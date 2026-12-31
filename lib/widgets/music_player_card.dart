@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -264,29 +265,14 @@ class _MusicPlayerCardState extends ConsumerState<MusicPlayerCard> {
                         color: Colors.white.withValues(alpha: 0.72),
                       ),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 6),
                     if (_durationMs > 0) ...[
-                      SizedBox(
-                        height: 3,
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(99),
-                          child: Stack(
-                            children: [
-                              Container(
-                                color: Colors.white.withValues(alpha: 0.16),
-                              ),
-                              FractionallySizedBox(
-                                widthFactor: _progress.clamp(0.02, 1.0),
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(color: accent),
-                                  child: const SizedBox.expand(),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                      _WavyProgressBar(
+                        progress: _progress,
+                        accent: accent,
+                        isPlaying: isPlaying,
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 6),
                     ],
                     Row(
                       children: [
@@ -328,6 +314,148 @@ class _MusicPlayerCardState extends ConsumerState<MusicPlayerCard> {
       ),
     );
   }
+}
+
+class _WavyProgressBar extends StatefulWidget {
+  const _WavyProgressBar({
+    required this.progress,
+    required this.accent,
+    required this.isPlaying,
+  });
+
+  final double progress;
+  final Color accent;
+  final bool isPlaying;
+
+  @override
+  State<_WavyProgressBar> createState() => _WavyProgressBarState();
+}
+
+class _WavyProgressBarState extends State<_WavyProgressBar>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _waveController = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1400),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.isPlaying) {
+      _waveController.repeat();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _WavyProgressBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isPlaying != oldWidget.isPlaying) {
+      if (widget.isPlaying) {
+        _waveController.repeat();
+      } else {
+        _waveController.stop();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _waveController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RepaintBoundary(
+      child: SizedBox(
+        height: 10,
+        width: double.infinity,
+        child: CustomPaint(
+          painter: _WavyProgressPainter(
+            progress: widget.progress,
+            accent: widget.accent,
+            phase: _waveController,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _WavyProgressPainter extends CustomPainter {
+  _WavyProgressPainter({
+    required this.progress,
+    required this.accent,
+    required this.phase,
+  }) : super(repaint: phase);
+
+  final double progress;
+  final Color accent;
+  final Animation<double> phase;
+
+  static const double _amplitude = 2.8;
+  static const double _wavelength = 22.0;
+  static const double _thumbRadius = 3.8;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.width <= 0) return;
+    final midY = size.height / 2;
+    final splitX = (size.width * progress.clamp(0.0, 1.0))
+        .clamp(_thumbRadius, math.max(_thumbRadius, size.width - _thumbRadius))
+        .toDouble();
+
+    // Subtle straight track for the unplayed portion.
+    final trackPaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.18)
+      ..strokeWidth = 2.2
+      ..strokeCap = StrokeCap.round;
+    if (splitX < size.width - 1) {
+      canvas.drawLine(
+        Offset(splitX, midY),
+        Offset(size.width - 1, midY),
+        trackPaint,
+      );
+    }
+
+    // Animated sine wave for the played portion, tapering cleanly into the thumb.
+    final wavePaint = Paint()
+      ..color = accent
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.6
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final path = Path();
+    const step = 1.5;
+    final phaseShift = phase.value * 2 * math.pi;
+    for (double x = 0; x <= splitX; x += step) {
+      final taper = ((splitX - x) / 6.0).clamp(0.0, 1.0).toDouble();
+      final y = midY +
+          math.sin((x / _wavelength) * 2 * math.pi - phaseShift) *
+              _amplitude *
+              taper;
+      if (x == 0) {
+        path.moveTo(x, y);
+      } else {
+        path.lineTo(x, y);
+      }
+    }
+    path.lineTo(splitX, midY);
+    canvas.drawPath(path, wavePaint);
+
+    // Crisp thumb marker at the current playback position.
+    canvas.drawCircle(
+      Offset(splitX, midY),
+      _thumbRadius,
+      Paint()..color = accent,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _WavyProgressPainter oldDelegate) =>
+      oldDelegate.progress != progress ||
+      oldDelegate.accent != accent ||
+      oldDelegate.phase != phase;
 }
 
 class _TransportButton extends StatefulWidget {
