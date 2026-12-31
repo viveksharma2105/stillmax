@@ -1,15 +1,16 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../screens/black_box_password_screen.dart';
 import '../services/app_service.dart';
 import '../state/app_list_provider.dart';
+import '../state/pro_providers.dart';
 import '../theme/app_theme.dart';
-import 'analog_clock.dart';
+import 'clock_themes.dart';
 import 'home_widget_view.dart';
 import 'widget_picker_sheet.dart';
 import 'weather_widget.dart';
@@ -47,6 +48,8 @@ class _TimeHeaderState extends ConsumerState<TimeHeader> {
   int _mediaCardTapCount = 0;
   bool _isPlayPausePressed = false;
   Timer? _tapResetTimer;
+  Timer? _clockBadgeTimer;
+  String? _clockStyleBadge;
 
   @override
   void initState() {
@@ -57,8 +60,23 @@ class _TimeHeaderState extends ConsumerState<TimeHeader> {
   @override
   void dispose() {
     _tapResetTimer?.cancel();
+    _clockBadgeTimer?.cancel();
     _pageController.dispose();
     super.dispose();
+  }
+
+  Future<void> _cycleClockStyle(String currentStyle) async {
+    unawaited(HapticFeedback.selectionClick());
+    final next = nextClockStyle(currentStyle);
+    await ref.read(settingsNotifierProvider).updateClockStyle(next);
+    if (!mounted) return;
+    _clockBadgeTimer?.cancel();
+    setState(() => _clockStyleBadge = labelForClockStyle(next));
+    _clockBadgeTimer = Timer(const Duration(milliseconds: 1200), () {
+      if (mounted) {
+        setState(() => _clockStyleBadge = null);
+      }
+    });
   }
 
   Future<void> _pickWidgetForSlot(bool leftSlot) async {
@@ -430,10 +448,9 @@ class _TimeHeaderState extends ConsumerState<TimeHeader> {
     final clockStyle = settings?.clockStyle ?? 'digital';
     final showWeatherWidget = settings?.showWeatherWidget ?? true;
     final rightWidgetSlotId = settings?.rightWidgetSlotId;
-    final hourString = DateFormat('HH').format(now);
-    final minuteString = DateFormat('mm').format(now);
     final dateText = DateFormat('EEEE, MMMM d').format(now).toUpperCase();
     final mediaInfo = ref.watch(mediaSessionProvider).valueOrNull;
+    final accent = ref.watch(accentPaletteProvider);
 
     final statusBarHeight = MediaQuery.of(context).padding.top;
 
@@ -475,57 +492,91 @@ class _TimeHeaderState extends ConsumerState<TimeHeader> {
                   ),
                   child: Stack(
                     children: [
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.topLeft,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisAlignment: MainAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (clockStyle == 'analog')
-                              AnalogClock(time: now, size: 160)
-                            else
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onDoubleTap: () =>
+                            unawaited(_cycleClockStyle(clockStyle)),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.topLeft,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              AnimatedSwitcher(
+                                duration: const Duration(milliseconds: 220),
+                                transitionBuilder: (child, animation) =>
+                                    FadeTransition(
+                                      opacity: animation,
+                                      child: ScaleTransition(
+                                        scale: Tween<double>(
+                                          begin: 0.94,
+                                          end: 1.0,
+                                        ).animate(animation),
+                                        child: child,
+                                      ),
+                                    ),
+                                child: KeyedSubtree(
+                                  key: ValueKey<String>(clockStyle),
+                                  child: ThemedClockFace(
+                                    styleId: clockStyle,
+                                    time: now,
+                                    primary: accent.primary,
+                                    secondary: accent.secondary,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 6),
                               Row(
                                 mainAxisSize: MainAxisSize.min,
-                                crossAxisAlignment: CrossAxisAlignment.baseline,
-                                textBaseline: TextBaseline.alphabetic,
                                 children: [
                                   Text(
-                                    hourString,
+                                    dateText,
                                     style: TextStyle(
-                                      fontSize: 96,
-                                      fontWeight: clockStyle == 'digital_thin'
-                                          ? FontWeight.w200
-                                          : FontWeight.w700,
-                                      color: const Color(0xFFE53935),
-                                      height: 1.0,
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w400,
+                                      color: Colors.white.withValues(
+                                        alpha: 0.58,
+                                      ),
+                                      letterSpacing: 1.4,
                                     ),
                                   ),
-                                  Text(
-                                    ':$minuteString',
-                                    style: TextStyle(
-                                      fontSize: 96,
-                                      fontWeight: clockStyle == 'digital_thin'
-                                          ? FontWeight.w200
-                                          : FontWeight.w700,
-                                      color: Colors.white,
-                                      height: 1.0,
+                                  if (_clockStyleBadge != null) ...[
+                                    const SizedBox(width: 10),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: accent.secondary.withValues(
+                                          alpha: 0.18,
+                                        ),
+                                        borderRadius: BorderRadius.circular(
+                                          999,
+                                        ),
+                                        border: Border.all(
+                                          color: accent.secondary.withValues(
+                                            alpha: 0.45,
+                                          ),
+                                        ),
+                                      ),
+                                      child: Text(
+                                        _clockStyleBadge!,
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w700,
+                                          color: accent.secondary,
+                                          letterSpacing: 0.8,
+                                        ),
+                                      ),
                                     ),
-                                  ),
+                                  ],
                                 ],
                               ),
-                            const SizedBox(height: 4),
-                            Text(
-                              dateText,
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w400,
-                                color: Colors.white.withValues(alpha: 0.55),
-                                letterSpacing: 1.5,
-                              ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                       if (showWeatherWidget)

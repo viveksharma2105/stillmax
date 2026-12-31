@@ -10,6 +10,7 @@ import '../services/icon_resolver.dart';
 import '../services/icon_theme_service.dart';
 import '../state/app_list_provider.dart';
 import '../theme/app_theme.dart';
+import '../widgets/clock_themes.dart';
 import '../widgets/widget_picker_sheet.dart';
 import 'black_box_password_screen.dart';
 
@@ -637,41 +638,43 @@ class _StillmaxSettingsScreenState
                 ),
                 const SizedBox(height: 32),
 
-                // Clock Style Section
+                // Clock Style Section (double-tap clock on home screen also cycles themes!)
                 _SectionTitle(title: 'Clock Style', scale: scale),
+                const SizedBox(height: 6),
+                Text(
+                  'Tip: Double-tap the clock on home screen to cycle themes.',
+                  style: TextStyle(
+                    fontSize: 11.5 * scale,
+                    color: Colors.white.withValues(alpha: 0.5),
+                  ),
+                ),
                 const SizedBox(height: 12),
-                Row(
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
                   children: [
-                    Expanded(
-                      child: _ClockStyleOption(
-                        label: 'Digital',
-                        value: 'digital',
-                        selected: clockStyle == 'digital',
-                        onTap: () => unawaited(_updateClockStyle('digital')),
-                        scale: scale,
+                    for (final style in kClockStyles)
+                      ChoiceChip(
+                        label: Text(style.label),
+                        selected: clockStyle == style.id,
+                        onSelected: (_) =>
+                            unawaited(_updateClockStyle(style.id)),
+                        selectedColor: AppColors.secondary.withValues(
+                          alpha: 0.25,
+                        ),
+                        labelStyle: TextStyle(
+                          color: clockStyle == style.id
+                              ? AppColors.secondary
+                              : Colors.white70,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        side: BorderSide(
+                          color: clockStyle == style.id
+                              ? AppColors.secondary
+                              : Colors.white.withValues(alpha: 0.16),
+                        ),
+                        backgroundColor: Colors.white.withValues(alpha: 0.05),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _ClockStyleOption(
-                        label: 'Digital Thin',
-                        value: 'digital_thin',
-                        selected: clockStyle == 'digital_thin',
-                        onTap: () =>
-                            unawaited(_updateClockStyle('digital_thin')),
-                        scale: scale,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _ClockStyleOption(
-                        label: 'Analog',
-                        value: 'analog',
-                        selected: clockStyle == 'analog',
-                        onTap: () => unawaited(_updateClockStyle('analog')),
-                        scale: scale,
-                      ),
-                    ),
                   ],
                 ),
                 const SizedBox(height: 32),
@@ -941,65 +944,6 @@ class _HeaderWidgetSlotCard extends StatelessWidget {
             ],
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _ClockStyleOption extends StatelessWidget {
-  const _ClockStyleOption({
-    required this.label,
-    required this.value,
-    required this.selected,
-    required this.onTap,
-    required this.scale,
-  });
-
-  final String label;
-  final String value;
-  final bool selected;
-  final VoidCallback onTap;
-  final double scale;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: AppColors.surfaceContainerHigh.withValues(alpha: 0.42),
-          borderRadius: BorderRadius.circular(12),
-          border: selected
-              ? Border.all(color: AppColors.secondary, width: 2)
-              : null,
-        ),
-        child: Column(
-          children: [
-            Text(
-              value == 'digital'
-                  ? '10:22'
-                  : value == 'digital_thin'
-                  ? '10:22'
-                  : '⏰',
-              style: TextStyle(
-                color: AppColors.onSurface,
-                fontSize: value == 'analog' ? 32 * scale : 24 * scale,
-                fontWeight: value == 'digital_thin'
-                    ? FontWeight.w200
-                    : FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              label,
-              style: AppTypography.labelSmall.copyWith(
-                color: AppColors.onSurfaceVariant,
-                fontSize: 11 * scale,
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
