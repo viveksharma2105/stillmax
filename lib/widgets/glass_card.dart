@@ -229,8 +229,9 @@ class _AnimatedGlassCardState extends State<AnimatedGlassCard>
 }
 
 /// GPU-light ambient aurora backdrop for OLED elegance when no custom
-/// wallpaper is set (or layered softly beneath transparent glass surfaces).
-/// Automatically pauses ticks when the app leaves the foreground.
+/// wallpaper is set. Renders 3 soft radial orbs once inside a RepaintBoundary
+/// and drifts them on the compositor via Transform.translate — zero per-frame
+/// shader/canvas repaints and automatically pauses when backgrounded.
 class LiquidAuroraBackground extends StatefulWidget {
   const LiquidAuroraBackground({
     super.key,
@@ -257,7 +258,7 @@ class _LiquidAuroraBackgroundState extends State<LiquidAuroraBackground>
     WidgetsBinding.instance.addObserver(this);
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(seconds: 18),
+      duration: const Duration(seconds: 26),
     )..repeat();
   }
 
@@ -281,21 +282,43 @@ class _LiquidAuroraBackgroundState extends State<LiquidAuroraBackground>
 
   @override
   Widget build(BuildContext context) {
+    if (widget.opacity <= 0.01) {
+      return const ColoredBox(color: AppColors.surfaceContainerLowest);
+    }
+
     return RepaintBoundary(
       child: IgnorePointer(
-        child: AnimatedBuilder(
-          animation: _controller,
-          builder: (context, _) {
-            return CustomPaint(
-              painter: _AuroraPainter(
-                phase: _controller.value * 2 * math.pi,
-                primary: widget.primary,
-                secondary: widget.secondary,
-                opacity: widget.opacity,
+        child: ColoredBox(
+          color: widget.opacity >= 0.99
+              ? AppColors.surfaceContainerLowest
+              : Colors.transparent,
+          child: AnimatedBuilder(
+            animation: _controller,
+            builder: (context, child) {
+              final phase = _controller.value * 2 * math.pi;
+              return Transform.translate(
+                offset: Offset(
+                  26.0 * math.sin(phase),
+                  18.0 * math.cos(phase * 0.8),
+                ),
+                child: child,
+              );
+            },
+            // Static cached layer — painted ONCE, transformed purely on GPU!
+            child: RepaintBoundary(
+              child: Transform.scale(
+                scale: 1.18,
+                child: CustomPaint(
+                  painter: _AuroraPainter(
+                    primary: widget.primary,
+                    secondary: widget.secondary,
+                    opacity: widget.opacity,
+                  ),
+                  size: Size.infinite,
+                ),
               ),
-              size: Size.infinite,
-            );
-          },
+            ),
+          ),
         ),
       ),
     );
@@ -304,39 +327,18 @@ class _LiquidAuroraBackgroundState extends State<LiquidAuroraBackground>
 
 class _AuroraPainter extends CustomPainter {
   _AuroraPainter({
-    required this.phase,
     required this.primary,
     required this.secondary,
     required this.opacity,
   });
 
-  final double phase;
   final Color primary;
   final Color secondary;
   final double opacity;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final baseRect = Offset.zero & size;
-    if (opacity >= 0.99) {
-      canvas.drawRect(
-        baseRect,
-        Paint()..color = AppColors.surfaceContainerLowest,
-      );
-    }
-
-    final orb1Center = Offset(
-      size.width * (0.22 + 0.14 * math.sin(phase)),
-      size.height * (0.18 + 0.08 * math.cos(phase * 0.8)),
-    );
-    final orb2Center = Offset(
-      size.width * (0.82 - 0.16 * math.cos(phase * 0.9)),
-      size.height * (0.58 + 0.10 * math.sin(phase * 1.1)),
-    );
-    final orb3Center = Offset(
-      size.width * (0.45 + 0.18 * math.sin(phase * 0.6 + 1.8)),
-      size.height * (0.88 - 0.06 * math.cos(phase)),
-    );
+    final longest = math.max(size.width, size.height);
 
     void drawOrb(Offset center, double radius, Color color, double alpha) {
       final paint = Paint()
@@ -349,15 +351,28 @@ class _AuroraPainter extends CustomPainter {
       canvas.drawCircle(center, radius, paint);
     }
 
-    final longest = math.max(size.width, size.height);
-    drawOrb(orb1Center, longest * 0.48, primary, 0.24);
-    drawOrb(orb2Center, longest * 0.44, secondary, 0.17);
-    drawOrb(orb3Center, longest * 0.36, primary, 0.12);
+    drawOrb(
+      Offset(size.width * 0.24, size.height * 0.20),
+      longest * 0.48,
+      primary,
+      0.24,
+    );
+    drawOrb(
+      Offset(size.width * 0.82, size.height * 0.56),
+      longest * 0.44,
+      secondary,
+      0.17,
+    );
+    drawOrb(
+      Offset(size.width * 0.42, size.height * 0.88),
+      longest * 0.36,
+      primary,
+      0.12,
+    );
   }
 
   @override
   bool shouldRepaint(covariant _AuroraPainter oldDelegate) =>
-      oldDelegate.phase != phase ||
       oldDelegate.primary != primary ||
       oldDelegate.secondary != secondary ||
       oldDelegate.opacity != opacity;

@@ -27,11 +27,11 @@ class AppListTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settings = ref.watch(settingsProvider).valueOrNull;
-    final hapticsEnabled = settings?.hapticsEnabled ?? true;
     final iconTheme = ref.watch(iconThemeProvider);
 
     Future<void> launch() async {
+      final hapticsEnabled =
+          ref.read(settingsProvider).valueOrNull?.hapticsEnabled ?? true;
       if (hapticsEnabled) {
         await HapticFeedback.selectionClick();
       }
@@ -109,85 +109,85 @@ class AppListTile extends ConsumerWidget {
             );
           }
 
-          final iconColorFilter = IconThemeService.getColorFilterForTheme(
-            iconTheme,
+          final Widget iconImage = Image.memory(
+            app.icon,
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+            cacheWidth: 92,
+            cacheHeight: 92,
+            errorBuilder: (context, error, stackTrace) {
+              final firstLetter = app.name.isNotEmpty
+                  ? app.name[0].toUpperCase()
+                  : '?';
+              return Container(
+                color: AppColors.secondary,
+                child: Center(
+                  child: Text(
+                    firstLetter,
+                    style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              );
+            },
           );
 
-          return Container(
-            width: 46,
-            height: 46,
+          // Skip ColorFiltered completely for defaultTheme to avoid a GPU saveLayer per icon.
+          final Widget themedIcon = iconTheme == AppIconTheme.defaultTheme
+              ? iconImage
+              : ColorFiltered(
+                  colorFilter: IconThemeService.getColorFilterForTheme(iconTheme),
+                  child: iconImage,
+                );
+
+          return DecoratedBox(
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(14),
               color: AppColors.surfaceContainerHigh,
             ),
-            clipBehavior: Clip.antiAlias,
-            child: ColorFiltered(
-              colorFilter: iconColorFilter,
-              child: Image.memory(
-                app.icon,
-                key: ValueKey(app.packageName),
-                fit: BoxFit.cover,
-                gaplessPlayback: true,
-                cacheWidth: 92,
-                errorBuilder: (context, error, stackTrace) {
-                  // Fallback to letter if image fails to load
-                  final firstLetter = app.name.isNotEmpty
-                      ? app.name[0].toUpperCase()
-                      : '?';
-                  return Container(
-                    color: AppColors.secondary,
-                    child: Center(
-                      child: Text(
-                        firstLetter,
-                        style: const TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: SizedBox(width: 46, height: 46, child: themedIcon),
             ),
           );
       }
     }
 
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onLongPressStart: (details) => unawaited(openMenu(details)),
-      child: Material(
-        color: Colors.transparent,
+    return RepaintBoundary(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onLongPressStart: (details) => unawaited(openMenu(details)),
         child: InkWell(
           onTap: () => unawaited(launch()),
           splashColor: Colors.white.withValues(alpha: 0.08),
           highlightColor: Colors.white.withValues(alpha: 0.04),
           borderRadius: BorderRadius.circular(14),
-          child: Container(
+          child: SizedBox(
             height: 64,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Row(
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(14),
-                  child: SizedBox(width: 46, height: 46, child: buildIcon()),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Text(
-                    app.name,
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w400,
-                      color: Colors.white,
-                      letterSpacing: 0.1,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Row(
+                children: [
+                  SizedBox(width: 46, height: 46, child: buildIcon()),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Text(
+                      app.name,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w400,
+                        color: Colors.white,
+                        letterSpacing: 0.1,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                      maxLines: 1,
                     ),
-                    overflow: TextOverflow.ellipsis,
-                    maxLines: 1,
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

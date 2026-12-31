@@ -415,17 +415,11 @@ class _AlphabetSidebarState extends State<AlphabetSidebar> {
 
     final fontSize = baseFontSize * scaleFactor;
 
-    return AnimatedContainer(
-      duration: animationDuration,
-      curve: Curves.easeOut,
-      transform: Matrix4.translationValues(offsetX, 0, 0),
-      child: AnimatedScale(
-        duration: animationDuration,
-        curve: Curves.easeOut,
-        scale: isActive ? 1.3 : 1.0,
-        child: AnimatedOpacity(
-          duration: animationDuration,
-          curve: Curves.easeOut,
+    return Transform.translate(
+      offset: Offset(offsetX, 0),
+      child: Transform.scale(
+        scale: isActive ? 1.28 : 1.0,
+        child: Opacity(
           opacity: opacity,
           child: isSettings
               ? Icon(

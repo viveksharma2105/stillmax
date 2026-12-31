@@ -30,37 +30,68 @@ class HomeScreen extends ConsumerStatefulWidget {
   ConsumerState<HomeScreen> createState() => _HomeScreenState();
 }
 
+sealed class _HomeListItem {
+  const _HomeListItem();
+}
+
+final class _HeaderItem extends _HomeListItem {
+  const _HeaderItem(this.letter);
+  final String letter;
+}
+
+final class _AppItem extends _HomeListItem {
+  const _AppItem(this.app);
+  final AppInfo app;
+}
+
+class _IndexedAppList {
+  const _IndexedAppList({
+    required this.items,
+    required this.letterOffsets,
+    required this.sortedLetters,
+    required this.sortedOffsets,
+  });
+
+  final List<_HomeListItem> items;
+  final Map<String, double> letterOffsets;
+  final List<String> sortedLetters;
+  final List<double> sortedOffsets;
+}
+
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   static const double _homeSidebarTouchWidth = 62.0;
   static const double _homeSidebarItemWidth = 38.0;
   static const double _homeSidebarEdgeActivationSlop = 34.0;
-
-  final ScrollController _appsScrollController = ScrollController();
+  static const double _sectionHeaderHeight = 30.0;
+  static const double _appRowHeight = 64.0;
   static const String _miscSidebarLetter = '\$';
 
-  final Map<String, GlobalKey> _sectionKeys = {
-    for (int i = 0; i < 26; i++) String.fromCharCode(65 + i): GlobalKey(),
-    _miscSidebarLetter: GlobalKey(),
-  };
+  final ScrollController _appsScrollController = ScrollController();
+  final ValueNotifier<String> _sidebarActiveLetter = ValueNotifier<String>('★');
+  final ValueNotifier<bool> _isAppsScrolling = ValueNotifier<bool>(false);
 
   Timer? _scrollIdleTimer;
-  bool _isAppsScrolling = false;
+  Timer? _sidebarSyncSuppressionTimer;
   bool _showAppDrawer = false;
   bool _showGesturePad = false;
   String? _drawerInitialLetter;
   bool _isAllAppsMode = false;
   double? _swipeUpStartX;
   double _downwardDragDy = 0.0;
-  String? _pendingSectionLetter;
-  bool _sectionJumpScheduled = false;
-  int _sectionJumpRetryCount = 0;
-  StreamSubscription<void>? _homeSubscription;
-  Timer? _sidebarSyncSuppressionTimer;
   bool _isScrollDrivenSidebarSyncSuppressed = false;
   bool _isSidebarInteractionActive = false;
-  String? _sidebarPreviewLetter;
-  Duration _pendingSectionJumpDuration = const Duration(milliseconds: 220);
-  String _sidebarActiveLetter = '★';
+  StreamSubscription<void>? _homeSubscription;
+
+  // Cached virtualized index so scrolling/sidebar drags never regroup apps.
+  List<AppInfo>? _cachedSourceApps;
+  double _cachedFavoritesSpacing = -1;
+  _IndexedAppList _indexed = const _IndexedAppList(
+    items: <_HomeListItem>[],
+    letterOffsets: <String, double>{},
+    sortedLetters: <String>[],
+    sortedOffsets: <double>[],
+  );
+  double _lastContentTopOffset = 32.0;
 
   @override
   void initState() {
@@ -91,113 +122,121 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     _scrollIdleTimer?.cancel();
     _sidebarSyncSuppressionTimer?.cancel();
     _homeSubscription?.cancel();
+    _sidebarActiveLetter.dispose();
+    _isAppsScrolling.dispose();
     _appsScrollController
       ..removeListener(_onAppsScroll)
       ..dispose();
     super.dispose();
   }
 
+  _IndexedAppList _ensureIndexed(List<AppInfo> apps, double favoritesSpacing) {
+    if (identical(_cachedSourceApps, apps) &&
+        _cachedFavoritesSpacing == favoritesSpacing) {
+      return _indexed;
+    }
+    _cachedSourceApps = apps;
+    _cachedFavoritesSpacing = favoritesSpacing;
+    _lastContentTopOffset = favoritesSpacing + 24.0;
+
+    final grouped = <String, List<AppInfo>>{
+      for (int i = 0; i < 26; i++) String.fromCharCode(65 + i): <AppInfo>[],
+      _miscSidebarLetter: <AppInfo>[],
+    };
+    for (final app in apps) {
+      final trimmed = app.name.trim();
+      if (trimmed.isEmpty) continue;
+      final firstChar = trimmed[0].toUpperCase();
+      (grouped[firstChar] ?? grouped[_miscSidebarLetter]!).add(app);
+    }
+
+    final items = <_HomeListItem>[];
+    final letterOffsets = <String, double>{};
+    final sortedLetters = <String>[];
+    final sortedOffsets = <double>[];
+    var y = _lastContentTopOffset;
+
+    for (final entry in grouped.entries) {
+      if (entry.value.isEmpty) continue;
+      letterOffsets[entry.key] = y;
+      sortedLetters.add(entry.key);
+      sortedOffsets.add(y);
+      items.add(_HeaderItem(entry.key));
+      y += _sectionHeaderHeight;
+      for (final app in entry.value) {
+        items.add(_AppItem(app));
+        y += _appRowHeight;
+      }
+    }
+
+    _indexed = _IndexedAppList(
+      items: items,
+      letterOffsets: letterOffsets,
+      sortedLetters: sortedLetters,
+      sortedOffsets: sortedOffsets,
+    );
+    return _indexed;
+  }
+
   void _onAppsScroll() {
-    if (!_isAppsScrolling) {
-      setState(() => _isAppsScrolling = true);
+    if (!_isAppsScrolling.value) {
+      _isAppsScrolling.value = true;
     }
 
     _scrollIdleTimer?.cancel();
-    _scrollIdleTimer = Timer(const Duration(milliseconds: 150), () {
-      if (!mounted) {
-        return;
-      }
+    _scrollIdleTimer = Timer(const Duration(milliseconds: 140), () {
+      if (!mounted) return;
       _syncSidebarActiveLetterFromScroll();
-      setState(() => _isAppsScrolling = false);
+      _isAppsScrolling.value = false;
     });
 
     _syncSidebarActiveLetterFromScroll();
   }
 
   void _setSidebarActiveLetter(String letter) {
-    if (_sidebarActiveLetter == letter || !mounted) {
+    if (_sidebarActiveLetter.value == letter || !mounted) {
       return;
     }
-    setState(() {
-      _sidebarActiveLetter = letter;
-    });
+    _sidebarActiveLetter.value = letter;
   }
 
   void _suppressScrollDrivenSidebarSync([
-    Duration duration = const Duration(milliseconds: 320),
+    Duration duration = const Duration(milliseconds: 220),
   ]) {
     _sidebarSyncSuppressionTimer?.cancel();
     _isScrollDrivenSidebarSyncSuppressed = true;
     _sidebarSyncSuppressionTimer = Timer(duration, () {
-      if (!mounted) {
-        return;
-      }
+      if (!mounted) return;
       _isScrollDrivenSidebarSyncSuppressed = false;
       _syncSidebarActiveLetterFromScroll();
     });
-  }
-
-  String? _visibleSectionLetterFromScroll() {
-    if (!_appsScrollController.hasClients) {
-      return null;
-    }
-
-    final viewportContext =
-        _appsScrollController.position.context.notificationContext;
-    final viewportRenderObject = viewportContext?.findRenderObject();
-    if (viewportRenderObject is! RenderBox || !viewportRenderObject.hasSize) {
-      return null;
-    }
-
-    final viewportTop = viewportRenderObject.localToGlobal(Offset.zero).dy;
-    const probeOffsetFromTop = 72.0;
-    final probeY = viewportTop + probeOffsetFromTop;
-
-    String? nearestPassedLetter;
-    double nearestPassedDy = -double.infinity;
-    String? firstVisibleLetter;
-    double firstVisibleDy = double.infinity;
-
-    for (final letter in [
-      ...List.generate(26, (i) => String.fromCharCode(65 + i)),
-      _miscSidebarLetter,
-    ]) {
-      final headerContext = _sectionKeys[letter]?.currentContext;
-      if (headerContext == null) {
-        continue;
-      }
-
-      final renderObject = headerContext.findRenderObject();
-      if (renderObject is! RenderBox || !renderObject.attached) {
-        continue;
-      }
-
-      final headerDy = renderObject.localToGlobal(Offset.zero).dy;
-      if (headerDy <= probeY && headerDy > nearestPassedDy) {
-        nearestPassedDy = headerDy;
-        nearestPassedLetter = letter;
-      }
-      if (headerDy < firstVisibleDy) {
-        firstVisibleDy = headerDy;
-        firstVisibleLetter = letter;
-      }
-    }
-
-    return nearestPassedLetter ?? firstVisibleLetter;
   }
 
   void _syncSidebarActiveLetterFromScroll() {
     if (!_isAllAppsMode ||
         _isScrollDrivenSidebarSyncSuppressed ||
         _isSidebarInteractionActive ||
-        _pendingSectionLetter != null) {
+        !_appsScrollController.hasClients) {
       return;
     }
+    final offsets = _indexed.sortedOffsets;
+    final letters = _indexed.sortedLetters;
+    if (offsets.isEmpty) return;
 
-    final visibleLetter = _visibleSectionLetterFromScroll();
-    if (visibleLetter != null) {
-      _setSidebarActiveLetter(visibleLetter);
+    final probe = _appsScrollController.offset + 28.0;
+    var lo = 0;
+    var hi = offsets.length - 1;
+    var idx = 0;
+    while (lo <= hi) {
+      final mid = (lo + hi) >> 1;
+      if (offsets[mid] <= probe) {
+        idx = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
     }
+    _setSidebarActiveLetter(letters[idx]);
   }
 
   void _openAppDrawer({String? letter}) {
@@ -291,9 +330,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }
 
     if (!alreadyAtFavorites) {
+      _sidebarActiveLetter.value = '★';
       setState(() {
         _isAllAppsMode = false;
-        _sidebarActiveLetter = '★';
       });
     } else {
       _setSidebarActiveLetter('★');
@@ -305,8 +344,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       } else {
         _appsScrollController.animateTo(
           0,
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeOut,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
         );
       }
     }
@@ -314,69 +353,27 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     _suppressScrollDrivenSidebarSync();
   }
 
-  void _scheduleSectionJumpIfNeeded() {
-    if (_sectionJumpScheduled) {
+  void _jumpToLetterInstant(String letter) {
+    final target = _indexed.letterOffsets[letter];
+    if (target == null) return;
+    if (!_isAllAppsMode) {
+      setState(() => _isAllAppsMode = true);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_appsScrollController.hasClients) return;
+        final max = _appsScrollController.position.maxScrollExtent;
+        _appsScrollController.jumpTo(target.clamp(0.0, max));
+      });
       return;
     }
-
-    _sectionJumpScheduled = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _sectionJumpScheduled = false;
-      if (!mounted) {
-        return;
-      }
-
-      final targetLetter = _pendingSectionLetter;
-      if (targetLetter == null) {
-        return;
-      }
-
-      final sectionContext = _sectionKeys[targetLetter]?.currentContext;
-      if (sectionContext == null) {
-        if (_sectionJumpRetryCount < 4) {
-          // Retry a few frames in case the full list remounts after preview mode.
-          _sectionJumpRetryCount++;
-          _scheduleSectionJumpIfNeeded();
-          return;
-        }
-
-        _pendingSectionLetter = null;
-        _sectionJumpRetryCount = 0;
-        return;
-      }
-
-      _pendingSectionLetter = null;
-      _sectionJumpRetryCount = 0;
-      final jumpDuration = _pendingSectionJumpDuration;
-      Scrollable.ensureVisible(
-        sectionContext,
-        duration: jumpDuration,
-        curve: jumpDuration == Duration.zero
-            ? Curves.linear
-            : Curves.easeOutCubic,
-        alignment: 0,
-      );
-    });
+    if (!_appsScrollController.hasClients) return;
+    final max = _appsScrollController.position.maxScrollExtent;
+    _appsScrollController.jumpTo(target.clamp(0.0, max));
   }
 
-  void _scrollToSection(
-    String letter, {
-    Duration duration = const Duration(milliseconds: 220),
-  }) {
-    _pendingSectionLetter = letter;
-    _pendingSectionJumpDuration = duration;
-    _sectionJumpRetryCount = 0;
-
+  void _scrollToSection(String letter) {
     _setSidebarActiveLetter(letter);
     _suppressScrollDrivenSidebarSync();
-
-    if (!_isAllAppsMode) {
-      setState(() {
-        _isAllAppsMode = true;
-      });
-    }
-
-    _scheduleSectionJumpIfNeeded();
+    _jumpToLetterInstant(letter);
   }
 
   double _sidebarProtectedBoundary(
@@ -408,12 +405,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   void _onSidebarInteractionStart() {
-    if (_isSidebarInteractionActive) {
-      return;
-    }
-    setState(() {
-      _isSidebarInteractionActive = true;
-    });
+    _isSidebarInteractionActive = true;
   }
 
   void _onSidebarLetterPreview(String letter) {
@@ -422,8 +414,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }
 
     if (letter == '★') {
-      final alreadyFavorites = !_isAllAppsMode;
-      if (alreadyFavorites) {
+      if (!_isAllAppsMode) {
         _setSidebarActiveLetter('★');
         return;
       }
@@ -431,46 +422,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       return;
     }
 
-    final shouldUpdatePreview =
-        !_isSidebarInteractionActive ||
-        !_isAllAppsMode ||
-        _sidebarPreviewLetter != letter;
-
-    if (shouldUpdatePreview) {
-      setState(() {
-        _isSidebarInteractionActive = true;
-        _isAllAppsMode = true;
-        _sidebarPreviewLetter = letter;
-      });
-    }
-
+    _isSidebarInteractionActive = true;
     _setSidebarActiveLetter(letter);
-    _suppressScrollDrivenSidebarSync(const Duration(milliseconds: 500));
+    _suppressScrollDrivenSidebarSync(const Duration(milliseconds: 350));
+    _jumpToLetterInstant(letter);
   }
 
   void _onSidebarInteractionEnd(String? releasedLetter) {
-    final candidateLetter = releasedLetter ?? _sidebarPreviewLetter;
-
-    if (_isSidebarInteractionActive || _sidebarPreviewLetter != null) {
-      setState(() {
-        _isSidebarInteractionActive = false;
-        _sidebarPreviewLetter = null;
-      });
-    }
-
-    if (candidateLetter == null ||
-        candidateLetter == '★' ||
-        candidateLetter == '#') {
+    _isSidebarInteractionActive = false;
+    if (releasedLetter == null ||
+        releasedLetter == '★' ||
+        releasedLetter == '#') {
       _suppressScrollDrivenSidebarSync(const Duration(milliseconds: 120));
       return;
     }
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) {
-        return;
-      }
-      _scrollToSection(candidateLetter, duration: Duration.zero);
-    });
+    _setSidebarActiveLetter(releasedLetter);
+    _suppressScrollDrivenSidebarSync(const Duration(milliseconds: 160));
   }
 
   @override
@@ -517,24 +484,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
     final sectionLetters = [...alphabetLetters, _miscSidebarLetter];
     final sidebarLetters = ['★', ...sectionLetters, '#'];
-    // All letters are available since they all filter now
-    final availableSidebarLetters = {'★', ...sectionLetters, '#'};
 
-    final groupedApps = {
-      for (final letter in sectionLetters) letter: <AppInfo>[],
+    final indexed = _ensureIndexed(apps, favoritesSpacing);
+    final availableSidebarLetters = {
+      '★',
+      ...indexed.sortedLetters,
+      '#',
     };
-    for (final app in apps) {
-      final trimmed = app.name.trim();
-      if (trimmed.isEmpty) {
-        continue;
-      }
-      final firstChar = trimmed[0].toUpperCase();
-      if (groupedApps.containsKey(firstChar)) {
-        groupedApps[firstChar]!.add(app);
-      } else {
-        groupedApps[_miscSidebarLetter]!.add(app);
-      }
-    }
 
     final List<AppInfo> favoriteApps;
     final String sectionTitle;
@@ -542,25 +498,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     if (!_isAllAppsMode) {
       favoriteApps = apps
           .where((app) => identityCollectionContainsApp(starredPackages, app))
-          .toList();
+          .toList(growable: false);
       sectionTitle = 'FAVOURITES';
     } else {
       favoriteApps = const <AppInfo>[];
       sectionTitle = 'ALL APPS';
     }
-
-    final activePreviewLetter = _isAllAppsMode && _isSidebarInteractionActive
-        ? _sidebarPreviewLetter
-        : null;
-    final previewLetter =
-        activePreviewLetter != null &&
-            groupedApps.containsKey(activePreviewLetter)
-        ? activePreviewLetter
-        : null;
-    final showSinglePreviewSection = previewLetter != null;
-    final previewApps = previewLetter != null
-        ? groupedApps[previewLetter]!
-        : const <AppInfo>[];
 
     return PopScope(
       canPop: !_showAppDrawer && !_showGesturePad,
@@ -573,51 +516,54 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       },
       child: Stack(
         children: [
+          // Single cached background layer — zero per-frame full-screen BackdropFilter!
           Positioned.fill(
-            child: hasValidWallpaper
-                ? Image.memory(
-                    wallpaper,
-                    fit: BoxFit.cover,
-                    gaplessPlayback: true,
-                    errorBuilder: (context, error, stackTrace) {
-                      return Container(color: const Color(0xFF090909));
-                    },
-                  )
-                : LiquidAuroraBackground(
-                    primary: accent.primary,
-                    secondary: accent.secondary,
-                    opacity: showAurora ? 1.0 : 0.0,
-                  ),
-          ),
-          if (hasValidWallpaper && showAurora)
-            Positioned.fill(
-              child: LiquidAuroraBackground(
-                primary: accent.primary,
-                secondary: accent.secondary,
-                opacity: 0.28,
-              ),
+            child: RepaintBoundary(
+              child: hasValidWallpaper
+                  ? (reducedBlur
+                        ? Image.memory(
+                            wallpaper,
+                            fit: BoxFit.cover,
+                            gaplessPlayback: true,
+                            errorBuilder: (_, _, _) =>
+                                Container(color: const Color(0xFF090909)),
+                          )
+                        : ImageFiltered(
+                            imageFilter: ImageFilter.blur(
+                              sigmaX: 6,
+                              sigmaY: 6,
+                            ),
+                            child: Image.memory(
+                              wallpaper,
+                              fit: BoxFit.cover,
+                              gaplessPlayback: true,
+                              errorBuilder: (_, _, _) =>
+                                  Container(color: const Color(0xFF090909)),
+                            ),
+                          ))
+                  : LiquidAuroraBackground(
+                      primary: accent.primary,
+                      secondary: accent.secondary,
+                      opacity: showAurora ? 1.0 : 0.0,
+                    ),
             ),
+          ),
           Positioned.fill(
-            child: Container(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Colors.black.withValues(alpha: accent.topScrimAlpha),
-                    Colors.black.withValues(alpha: 0.44),
-                  ],
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.black.withValues(alpha: accent.topScrimAlpha),
+                      Colors.black.withValues(alpha: 0.44),
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
-          if (!reducedBlur)
-            Positioned.fill(
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-                child: const SizedBox.expand(),
-              ),
-            ),
           Scaffold(
             backgroundColor: Colors.transparent,
             body: GestureDetector(
@@ -690,59 +636,64 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                               _openAppDrawer();
                             }
                           },
-                          child: SingleChildScrollView(
+                          child: CustomScrollView(
                             controller: _appsScrollController,
                             physics: !_isAllAppsMode
                                 ? const NeverScrollableScrollPhysics()
                                 : const ClampingScrollPhysics(),
-                            padding: EdgeInsets.zero,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                SizedBox(height: favoritesSpacing),
-
-                                // Section header with crossfade transition
-                                Padding(
-                                  padding: const EdgeInsets.only(
-                                    left: 16,
-                                    top: 4,
-                                    bottom: 2,
-                                  ),
-                                  child: AnimatedSwitcher(
-                                    duration: const Duration(milliseconds: 200),
-                                    child: Row(
-                                      key: ValueKey(sectionTitle),
-                                      children: [
-                                        if (!_isAllAppsMode) ...[
-                                          Icon(
-                                            Icons.star,
-                                            color: AppColors.secondary,
-                                            size: 16,
-                                          ),
-                                          const SizedBox(width: 6),
-                                        ],
-                                        Text(
-                                          sectionTitle,
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w600,
-                                            color: Colors.white.withValues(
-                                              alpha: 0.35,
+                            slivers: [
+                              SliverToBoxAdapter(
+                                child: SizedBox(height: favoritesSpacing),
+                              ),
+                              SliverToBoxAdapter(
+                                child: SizedBox(
+                                  height: 24,
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(
+                                      left: 16,
+                                      top: 4,
+                                      bottom: 2,
+                                    ),
+                                    child: AnimatedSwitcher(
+                                      duration: const Duration(
+                                        milliseconds: 180,
+                                      ),
+                                      child: Row(
+                                        key: ValueKey(sectionTitle),
+                                        children: [
+                                          if (!_isAllAppsMode) ...[
+                                            Icon(
+                                              Icons.star,
+                                              color: accent.secondary,
+                                              size: 16,
                                             ),
-                                            letterSpacing: 1.0,
+                                            const SizedBox(width: 6),
+                                          ],
+                                          Text(
+                                            sectionTitle,
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w600,
+                                              color: Colors.white.withValues(
+                                                alpha: 0.35,
+                                              ),
+                                              letterSpacing: 1.0,
+                                            ),
                                           ),
-                                        ),
-                                      ],
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ),
-
-                                // App tiles
-                                if (!_isAllAppsMode)
-                                  if (favoriteApps.isEmpty)
-                                    Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 16,
+                              ),
+                              if (!_isAllAppsMode)
+                                if (favoriteApps.isEmpty)
+                                  SliverToBoxAdapter(
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(
+                                        left: 16,
+                                        right: 52,
+                                        top: 6,
                                       ),
                                       child: Container(
                                         padding: const EdgeInsets.all(12),
@@ -755,7 +706,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                           ),
                                         ),
                                         child: Text(
-                                          'No favourites yet. Manage favourites in Stillmax Settings.',
+                                          'No favourites yet. Long-press any app or swipe right to pin.',
                                           style: TextStyle(
                                             fontSize: 12 * scale,
                                             color: Colors.white.withValues(
@@ -765,30 +716,35 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                           ),
                                         ),
                                       ),
-                                    )
-                                  else
-                                    ...favoriteApps.map(
-                                      (app) => Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 16,
-                                        ),
-                                        child: AppListTile(
-                                          app: app,
-                                          starred:
-                                              identityCollectionContainsApp(
-                                                starredPackages,
-                                                app,
-                                              ),
-                                          showDivider: false,
-                                        ),
-                                      ),
-                                    )
-                                else if (groupedApps.values.every(
-                                  (letterApps) => letterApps.isEmpty,
-                                ))
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 16,
+                                    ),
+                                  )
+                                else
+                                  SliverFixedExtentList(
+                                    itemExtent: _appRowHeight,
+                                    delegate: SliverChildBuilderDelegate(
+                                      (context, index) {
+                                        final app = favoriteApps[index];
+                                        return Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 16,
+                                          ),
+                                          child: AppListTile(
+                                            app: app,
+                                            starred: true,
+                                            showDivider: false,
+                                          ),
+                                        );
+                                      },
+                                      childCount: favoriteApps.length,
+                                      addAutomaticKeepAlives: false,
+                                    ),
+                                  )
+                              else if (indexed.items.isEmpty)
+                                SliverToBoxAdapter(
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(
+                                      left: 16,
+                                      right: 52,
                                     ),
                                     child: Container(
                                       padding: const EdgeInsets.all(12),
@@ -809,99 +765,36 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                         ),
                                       ),
                                     ),
-                                  )
-                                else if (showSinglePreviewSection)
-                                  if (previewApps.isEmpty)
-                                    Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 16,
-                                      ),
-                                      child: Container(
-                                        padding: const EdgeInsets.all(12),
-                                        decoration: BoxDecoration(
-                                          color: Colors.white.withValues(
-                                            alpha: 0.05,
-                                          ),
-                                          borderRadius: BorderRadius.circular(
-                                            12,
-                                          ),
-                                        ),
-                                        child: Text(
-                                          'No apps for "$previewLetter"',
-                                          style: TextStyle(
-                                            fontSize: 12 * scale,
-                                            color: Colors.white.withValues(
-                                              alpha: 0.45,
+                                  ),
+                                )
+                              else
+                                SliverList(
+                                  delegate: SliverChildBuilderDelegate(
+                                    (context, index) {
+                                      final item = indexed.items[index];
+                                      return switch (item) {
+                                        _HeaderItem(:final letter) => SizedBox(
+                                          height: _sectionHeaderHeight,
+                                          child: Padding(
+                                            padding: const EdgeInsets.only(
+                                              left: 16,
+                                              top: 8,
+                                              bottom: 2,
                                             ),
-                                            fontStyle: FontStyle.italic,
-                                          ),
-                                        ),
-                                      ),
-                                    )
-                                  else ...[
-                                    Padding(
-                                      padding: const EdgeInsets.only(
-                                        left: 16,
-                                        top: 8,
-                                        bottom: 2,
-                                      ),
-                                      child: Text(
-                                        previewLetter,
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w600,
-                                          color: Colors.white.withValues(
-                                            alpha: 0.35,
-                                          ),
-                                          letterSpacing: 1.0,
-                                        ),
-                                      ),
-                                    ),
-                                    ...previewApps.map(
-                                      (app) => Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 16,
-                                        ),
-                                        child: AppListTile(
-                                          app: app,
-                                          starred:
-                                              identityCollectionContainsApp(
-                                                starredPackages,
-                                                app,
+                                            child: Text(
+                                              letter,
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w600,
+                                                color: Colors.white.withValues(
+                                                  alpha: 0.35,
+                                                ),
+                                                letterSpacing: 1.0,
                                               ),
-                                          showDivider: false,
-                                        ),
-                                      ),
-                                    ),
-                                  ]
-                                else
-                                  ...sectionLetters.expand((letter) {
-                                    final letterApps = groupedApps[letter]!;
-                                    if (letterApps.isEmpty) {
-                                      return const <Widget>[];
-                                    }
-                                    return [
-                                      Padding(
-                                        key: _sectionKeys[letter],
-                                        padding: const EdgeInsets.only(
-                                          left: 16,
-                                          top: 8,
-                                          bottom: 2,
-                                        ),
-                                        child: Text(
-                                          letter,
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w600,
-                                            color: Colors.white.withValues(
-                                              alpha: 0.35,
                                             ),
-                                            letterSpacing: 1.0,
                                           ),
                                         ),
-                                      ),
-                                      ...letterApps.map(
-                                        (app) => Padding(
+                                        _AppItem(:final app) => Padding(
                                           padding: const EdgeInsets.symmetric(
                                             horizontal: 16,
                                           ),
@@ -915,14 +808,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                             showDivider: false,
                                           ),
                                         ),
-                                      ),
-                                    ];
-                                  }),
-
-                                const SizedBox(height: 12),
-                                SizedBox(height: navBarHeight + 108),
-                              ],
-                            ),
+                                      };
+                                    },
+                                    childCount: indexed.items.length,
+                                    addAutomaticKeepAlives: false,
+                                  ),
+                                ),
+                              SliverToBoxAdapter(
+                                child: SizedBox(height: navBarHeight + 108),
+                              ),
+                            ],
                           ),
                         ),
 
@@ -951,167 +846,183 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                             ),
                           ),
 
-                        // Alphabet sidebar - pinned cleanly above the floating quick dock
+                        // Alphabet sidebar — listens directly via ValueNotifiers so HomeScreen never rebuilds during scroll/drag.
                         Positioned(
                           right: 0,
                           top: min(sidebarSpacing, 16.0),
                           bottom: navBarHeight + 88,
-                          child: AlphabetSidebar(
-                            letters: sidebarLetters,
-                            availableLetters: availableSidebarLetters,
-                            externallyActiveLetter: _sidebarActiveLetter,
-                            onLetterChanged: _onSidebarLetterTap,
-                            onLetterTap: _onSidebarLetterTap,
-                            onLetterPreview: _onSidebarLetterPreview,
-                            onInteractionStart: _onSidebarInteractionStart,
-                            onInteractionEnd: _onSidebarInteractionEnd,
-                            underflowLetter: '★',
-                            fontScaleFactor: scale,
-                            isScrolling: _isAppsScrolling,
-                            touchWidth: _homeSidebarTouchWidth,
-                            itemWidth: _homeSidebarItemWidth,
-                            rightInset: sidebarHorizontalOffset,
-                            edgeActivationSlop: _homeSidebarEdgeActivationSlop,
+                          child: RepaintBoundary(
+                            child: ValueListenableBuilder<String>(
+                              valueListenable: _sidebarActiveLetter,
+                              builder: (context, activeLetter, _) {
+                                return ValueListenableBuilder<bool>(
+                                  valueListenable: _isAppsScrolling,
+                                  builder: (context, isScrolling, _) {
+                                    return AlphabetSidebar(
+                                      letters: sidebarLetters,
+                                      availableLetters: availableSidebarLetters,
+                                      externallyActiveLetter: activeLetter,
+                                      onLetterChanged: _onSidebarLetterTap,
+                                      onLetterTap: _onSidebarLetterTap,
+                                      onLetterPreview: _onSidebarLetterPreview,
+                                      onInteractionStart:
+                                          _onSidebarInteractionStart,
+                                      onInteractionEnd:
+                                          _onSidebarInteractionEnd,
+                                      underflowLetter: '★',
+                                      fontScaleFactor: scale,
+                                      isScrolling: isScrolling,
+                                      touchWidth: _homeSidebarTouchWidth,
+                                      itemWidth: _homeSidebarItemWidth,
+                                      rightInset: sidebarHorizontalOffset,
+                                      edgeActivationSlop:
+                                          _homeSidebarEdgeActivationSlop,
+                                    );
+                                  },
+                                );
+                              },
+                            ),
                           ),
                         ),
 
-                        // Liquid Glass Quick Dock: Command Palette · Focus Mode · Gesture Orb · Pro Studio
+                        // Liquid Glass Quick Dock (specular-tinted, zero live BackdropFilter per scroll frame!)
                         if (!layoutAdjustMode)
                           Positioned(
                             left: 16,
                             right: 16,
                             bottom: navBarHeight + 16,
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: GlassCard(
-                                    borderRadius: BorderRadius.circular(
-                                      AppRadius.full,
-                                    ),
-                                    blurIntensity: 18,
-                                    reducedBlur: reducedBlur,
-                                    accentTint: accent.primary,
-                                    backgroundColor: Colors.black.withValues(
-                                      alpha: 0.42,
-                                    ),
-                                    borderColor: Colors.white.withValues(
-                                      alpha: 0.14,
-                                    ),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 14,
-                                      vertical: 12,
-                                    ),
-                                    onTap: () => _openAppDrawer(),
-                                    child: Row(
-                                      children: [
-                                        Icon(
-                                          Icons.search_rounded,
-                                          size: 18,
-                                          color: accent.secondary,
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Expanded(
-                                          child: Text(
-                                            focusMode == FocusMode.all
-                                                ? 'Search · calc · >cmd'
-                                                : '${focusMode.label} active',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: 13,
-                                              color: Colors.white.withValues(
-                                                alpha: 0.72,
+                            child: RepaintBoundary(
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: GlassCard(
+                                      borderRadius: BorderRadius.circular(
+                                        AppRadius.full,
+                                      ),
+                                      blurIntensity: 0,
+                                      reducedBlur: true,
+                                      accentTint: accent.primary,
+                                      backgroundColor: const Color(0xB814141C),
+                                      borderColor: Colors.white.withValues(
+                                        alpha: 0.16,
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 14,
+                                        vertical: 12,
+                                      ),
+                                      onTap: () => _openAppDrawer(),
+                                      child: Row(
+                                        children: [
+                                          Icon(
+                                            Icons.search_rounded,
+                                            size: 18,
+                                            color: accent.secondary,
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: Text(
+                                              focusMode == FocusMode.all
+                                                  ? 'Search · calc · >cmd'
+                                                  : '${focusMode.label} active',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 13,
+                                                color: Colors.white.withValues(
+                                                  alpha: 0.78,
+                                                ),
                                               ),
                                             ),
                                           ),
-                                        ),
-                                      ],
+                                        ],
+                                      ),
                                     ),
                                   ),
-                                ),
-                                const SizedBox(width: 8),
-                                GlassCard(
-                                  borderRadius: BorderRadius.circular(
-                                    AppRadius.full,
-                                  ),
-                                  blurIntensity: 18,
-                                  reducedBlur: reducedBlur,
-                                  accentTint: focusMode == FocusMode.all
-                                      ? accent.primary
-                                      : accent.secondary,
-                                  backgroundColor: focusMode == FocusMode.all
-                                      ? Colors.black.withValues(alpha: 0.42)
-                                      : accent.secondary.withValues(alpha: 0.22),
-                                  borderColor: focusMode == FocusMode.all
-                                      ? Colors.white.withValues(alpha: 0.14)
-                                      : accent.secondary.withValues(alpha: 0.5),
-                                  padding: const EdgeInsets.all(12),
-                                  onTap: () => unawaited(
-                                    ref
-                                        .read(proConfigProvider.notifier)
-                                        .cycleFocusMode(),
-                                  ),
-                                  child: Icon(
-                                    focusMode == FocusMode.night
-                                        ? Icons.bedtime_rounded
-                                        : (focusMode == FocusMode.deepWork
-                                              ? Icons.spa_rounded
-                                              : Icons.filter_tilt_shift_rounded),
-                                    size: 20,
-                                    color: focusMode == FocusMode.all
-                                        ? Colors.white70
-                                        : accent.secondary,
-                                  ),
-                                ),
-                                if (showGestureOrb) ...[
                                   const SizedBox(width: 8),
                                   GlassCard(
                                     borderRadius: BorderRadius.circular(
                                       AppRadius.full,
                                     ),
-                                    blurIntensity: 18,
-                                    reducedBlur: reducedBlur,
-                                    accentTint: accent.secondary,
-                                    backgroundColor: Colors.black.withValues(
-                                      alpha: 0.42,
-                                    ),
-                                    borderColor: accent.secondary.withValues(
-                                      alpha: 0.35,
-                                    ),
+                                    blurIntensity: 0,
+                                    reducedBlur: true,
+                                    accentTint: focusMode == FocusMode.all
+                                        ? accent.primary
+                                        : accent.secondary,
+                                    backgroundColor: focusMode == FocusMode.all
+                                        ? const Color(0xB814141C)
+                                        : accent.secondary.withValues(
+                                            alpha: 0.24,
+                                          ),
+                                    borderColor: focusMode == FocusMode.all
+                                        ? Colors.white.withValues(alpha: 0.16)
+                                        : accent.secondary.withValues(
+                                            alpha: 0.55,
+                                          ),
                                     padding: const EdgeInsets.all(12),
-                                    onTap: () => setState(
-                                      () => _showGesturePad = true,
+                                    onTap: () => unawaited(
+                                      ref
+                                          .read(proConfigProvider.notifier)
+                                          .cycleFocusMode(),
                                     ),
                                     child: Icon(
-                                      Icons.gesture_rounded,
+                                      focusMode == FocusMode.night
+                                          ? Icons.bedtime_rounded
+                                          : (focusMode == FocusMode.deepWork
+                                                ? Icons.spa_rounded
+                                                : Icons
+                                                      .filter_tilt_shift_rounded),
                                       size: 20,
-                                      color: accent.secondary,
+                                      color: focusMode == FocusMode.all
+                                          ? Colors.white70
+                                          : accent.secondary,
+                                    ),
+                                  ),
+                                  if (showGestureOrb) ...[
+                                    const SizedBox(width: 8),
+                                    GlassCard(
+                                      borderRadius: BorderRadius.circular(
+                                        AppRadius.full,
+                                      ),
+                                      blurIntensity: 0,
+                                      reducedBlur: true,
+                                      accentTint: accent.secondary,
+                                      backgroundColor: const Color(0xB814141C),
+                                      borderColor: accent.secondary.withValues(
+                                        alpha: 0.38,
+                                      ),
+                                      padding: const EdgeInsets.all(12),
+                                      onTap: () => setState(
+                                        () => _showGesturePad = true,
+                                      ),
+                                      child: Icon(
+                                        Icons.gesture_rounded,
+                                        size: 20,
+                                        color: accent.secondary,
+                                      ),
+                                    ),
+                                  ],
+                                  const SizedBox(width: 8),
+                                  GlassCard(
+                                    borderRadius: BorderRadius.circular(
+                                      AppRadius.full,
+                                    ),
+                                    blurIntensity: 0,
+                                    reducedBlur: true,
+                                    accentTint: accent.primary,
+                                    backgroundColor: const Color(0xB814141C),
+                                    borderColor: Colors.white.withValues(
+                                      alpha: 0.16,
+                                    ),
+                                    padding: const EdgeInsets.all(12),
+                                    onTap: _openProStudio,
+                                    child: Icon(
+                                      Icons.auto_awesome_rounded,
+                                      size: 20,
+                                      color: accent.primary,
                                     ),
                                   ),
                                 ],
-                                const SizedBox(width: 8),
-                                GlassCard(
-                                  borderRadius: BorderRadius.circular(
-                                    AppRadius.full,
-                                  ),
-                                  blurIntensity: 18,
-                                  reducedBlur: reducedBlur,
-                                  accentTint: accent.primary,
-                                  backgroundColor: Colors.black.withValues(
-                                    alpha: 0.42,
-                                  ),
-                                  borderColor: Colors.white.withValues(
-                                    alpha: 0.14,
-                                  ),
-                                  padding: const EdgeInsets.all(12),
-                                  onTap: _openProStudio,
-                                  child: Icon(
-                                    Icons.auto_awesome_rounded,
-                                    size: 20,
-                                    color: accent.primary,
-                                  ),
-                                ),
-                              ],
+                              ),
                             ),
                           ),
 

@@ -164,8 +164,6 @@ class ActionGhostBar extends ConsumerWidget {
     }
 
     final accent = ref.watch(accentPaletteProvider);
-    final reducedBlur =
-        ref.watch(proConfigProvider).valueOrNull?.reducedBlurMode ?? false;
     final nowMs = DateTime.now().millisecondsSinceEpoch;
 
     return Padding(
@@ -190,11 +188,11 @@ class ActionGhostBar extends ConsumerWidget {
               constraints: const BoxConstraints(maxWidth: 280),
               child: GlassCard(
                 borderRadius: BorderRadius.circular(AppRadius.full),
-                blurIntensity: 14,
-                reducedBlur: reducedBlur,
+                blurIntensity: 0.0,
+                reducedBlur: true,
                 accentTint: tint,
-                backgroundColor: Colors.black.withValues(alpha: 0.48),
-                borderColor: tint.withValues(alpha: 0.42),
+                backgroundColor: Colors.black.withValues(alpha: 0.62),
+                borderColor: tint.withValues(alpha: 0.44),
                 onTap: () => unawaited(_onChipTap(context, ref, ghost)),
                 padding: const EdgeInsets.only(left: 12, right: 6),
                 child: Row(
