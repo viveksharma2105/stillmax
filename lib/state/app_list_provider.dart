@@ -631,7 +631,7 @@ final mediaSessionProvider = StreamProvider<Map<String, dynamic>?>((
 
   unawaited(emit());
   final sub = service.onGhostUpdate.listen((_) => unawaited(emit()), onError: (_) {});
-  final fallback = Timer.periodic(const Duration(seconds: 20), (_) => unawaited(emit()));
+  final fallback = Timer.periodic(const Duration(seconds: 5), (_) => unawaited(emit()));
   ref.onDispose(() {
     fallback.cancel();
     unawaited(sub.cancel());

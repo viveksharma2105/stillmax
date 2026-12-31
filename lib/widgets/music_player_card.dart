@@ -56,6 +56,14 @@ class _MusicPlayerCardState extends ConsumerState<MusicPlayerCard> {
 
   void _sendInstantAction(String action, {bool? optimisticPlaying}) {
     unawaited(HapticFeedback.lightImpact());
+    if (action == 'next' || action == 'previous') {
+      // Snap timeline immediately on track skip before metadata arrives.
+      setState(() {
+        _progress = 0.0;
+        _positionMs = 0;
+        _positionCapturedAt = DateTime.now();
+      });
+    }
     if (optimisticPlaying != null) {
       _optimisticResetTimer?.cancel();
       setState(() {
@@ -161,7 +169,7 @@ class _MusicPlayerCardState extends ConsumerState<MusicPlayerCard> {
         behavior: HitTestBehavior.opaque,
         onTap: widget.onCardTap,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 420),
+          duration: const Duration(milliseconds: 180),
           curve: Curves.easeOutCubic,
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
@@ -202,7 +210,7 @@ class _MusicPlayerCardState extends ConsumerState<MusicPlayerCard> {
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(14),
                   child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 260),
+                    duration: const Duration(milliseconds: 120),
                     child: albumArtBytes != null && albumArtBytes.isNotEmpty
                         ? Image.memory(
                             albumArtBytes,

@@ -12,6 +12,7 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.media.MediaMetadata;
 import android.media.session.MediaController;
+import android.media.session.MediaSession;
 import android.media.session.MediaSessionManager;
 import android.media.session.PlaybackState;
 import android.os.Bundle;
@@ -71,7 +72,7 @@ public class StillmaxNotificationListenerService extends NotificationListenerSer
     private static int cachedAccentColor = 0xFF5DE6FF;
 
     private MediaSessionManager mediaSessionManager;
-    private MediaController activeMediaController;
+    private final Map<MediaSession.Token, MediaController> registeredControllers = new HashMap<>();
     private final MediaSessionManager.OnActiveSessionsChangedListener sessionsChangedListener =
             this::attachMediaListeners;
     private final MediaController.Callback mediaCallback = new MediaController.Callback() {
@@ -82,6 +83,13 @@ public class StillmaxNotificationListenerService extends NotificationListenerSer
 
         @Override
         public void onMetadataChanged(MediaMetadata metadata) {
+            emitGhostUpdate();
+            // Some players populate title first and album art ~150-350ms later.
+            MAIN_HANDLER.postDelayed(StillmaxNotificationListenerService::emitGhostUpdate, 200);
+        }
+
+        @Override
+        public void onSessionDestroyed() {
             emitGhostUpdate();
         }
     };
@@ -175,29 +183,56 @@ public class StillmaxNotificationListenerService extends NotificationListenerSer
         getCachedAlbumArtBytes(null, null);
     }
 
-    private void attachMediaListeners(List<MediaController> controllers) {
-        MediaController next = pickBestController(controllers);
-        if (activeMediaController != null && next != null
-                && Objects.equals(activeMediaController.getSessionToken(), next.getSessionToken())) {
-            return;
-        }
-        if (activeMediaController == null && next == null) {
-            return;
-        }
-        if (activeMediaController != null) {
-            try {
-                activeMediaController.unregisterCallback(mediaCallback);
-            } catch (Exception ignored) {
+    private synchronized void attachMediaListeners(List<MediaController> controllers) {
+        Set<MediaSession.Token> liveTokens = new HashSet<>();
+        if (controllers != null) {
+            for (MediaController controller : controllers) {
+                if (controller == null || controller.getSessionToken() == null) {
+                    continue;
+                }
+                MediaSession.Token token = controller.getSessionToken();
+                liveTokens.add(token);
+                if (!registeredControllers.containsKey(token)) {
+                    try {
+                        controller.registerCallback(mediaCallback, MAIN_HANDLER);
+                        registeredControllers.put(token, controller);
+                    } catch (Exception ignored) {
+                    }
+                }
             }
         }
-        activeMediaController = next;
-        if (activeMediaController != null) {
-            try {
-                activeMediaController.registerCallback(mediaCallback, MAIN_HANDLER);
-            } catch (Exception ignored) {
+        registeredControllers.entrySet().removeIf(entry -> {
+            if (!liveTokens.contains(entry.getKey())) {
+                try {
+                    entry.getValue().unregisterCallback(mediaCallback);
+                } catch (Exception ignored) {
+                }
+                return true;
             }
-        }
+            return false;
+        });
         emitGhostUpdate();
+    }
+
+    private void ensureMediaListenersAttached(Context context) {
+        if (!registeredControllers.isEmpty() && mediaSessionManager != null) {
+            return;
+        }
+        try {
+            if (mediaSessionManager == null) {
+                mediaSessionManager = (MediaSessionManager) context.getSystemService(Context.MEDIA_SESSION_SERVICE);
+            }
+            if (mediaSessionManager != null) {
+                ComponentName componentName = new ComponentName(context, StillmaxNotificationListenerService.class);
+                try {
+                    mediaSessionManager.removeOnActiveSessionsChangedListener(sessionsChangedListener);
+                } catch (Exception ignored) {
+                }
+                mediaSessionManager.addOnActiveSessionsChangedListener(sessionsChangedListener, componentName, MAIN_HANDLER);
+                attachMediaListeners(mediaSessionManager.getActiveSessions(componentName));
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     private static MediaController pickBestController(List<MediaController> controllers) {
@@ -218,14 +253,14 @@ public class StillmaxNotificationListenerService extends NotificationListenerSer
         return fallback != null ? fallback : controllers.get(0);
     }
 
-    private void detachMediaListeners() {
-        if (activeMediaController != null) {
+    private synchronized void detachMediaListeners() {
+        for (MediaController controller : registeredControllers.values()) {
             try {
-                activeMediaController.unregisterCallback(mediaCallback);
+                controller.unregisterCallback(mediaCallback);
             } catch (Exception ignored) {
             }
-            activeMediaController = null;
         }
+        registeredControllers.clear();
         if (mediaSessionManager != null) {
             try {
                 mediaSessionManager.removeOnActiveSessionsChangedListener(sessionsChangedListener);
@@ -355,6 +390,8 @@ public class StillmaxNotificationListenerService extends NotificationListenerSer
             return result;
         }
 
+        instance.ensureMediaListenersAttached(context);
+
         try {
             MediaSessionManager mediaSessionManager =
                     (MediaSessionManager) context.getSystemService(Context.MEDIA_SESSION_SERVICE);
@@ -479,9 +516,11 @@ public class StillmaxNotificationListenerService extends NotificationListenerSer
                     }
                     break;
             }
-            // Push immediate refresh so UI updates right away without waiting for fallback poll.
-            MAIN_HANDLER.postDelayed(StillmaxNotificationListenerService::emitGhostUpdate, 90);
-            MAIN_HANDLER.postDelayed(StillmaxNotificationListenerService::emitGhostUpdate, 350);
+            // Burst push so even players that swap metadata/album art asynchronously update immediately.
+            MAIN_HANDLER.postDelayed(StillmaxNotificationListenerService::emitGhostUpdate, 60);
+            MAIN_HANDLER.postDelayed(StillmaxNotificationListenerService::emitGhostUpdate, 200);
+            MAIN_HANDLER.postDelayed(StillmaxNotificationListenerService::emitGhostUpdate, 450);
+            MAIN_HANDLER.postDelayed(StillmaxNotificationListenerService::emitGhostUpdate, 850);
         } catch (Exception ignored) {
         }
     }

@@ -61,10 +61,14 @@ class AppService {
   static const EventChannel _ghostEventChannel = EventChannel(
     'com.stillmax/ghost_events',
   );
+  static Stream<void>? _ghostBroadcast;
 
-  /// Emits whenever notifications, Action Ghosts, or active media state change.
-  Stream<void> get onGhostUpdate =>
-      _ghostEventChannel.receiveBroadcastStream().map((_) {});
+  /// Shared broadcast stream so multiple providers can subscribe without
+  /// triggering EventChannel.onCancel and killing native push updates.
+  Stream<void> get onGhostUpdate => _ghostBroadcast ??= _ghostEventChannel
+      .receiveBroadcastStream()
+      .map<void>((_) {})
+      .asBroadcastStream();
 
   Stream<AppEvent> watchAppEvents() {
     return _eventsChannel.receiveBroadcastStream().map((dynamic event) {
