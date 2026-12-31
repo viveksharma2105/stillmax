@@ -281,7 +281,9 @@ public class MainActivity extends FlutterActivity {
                             break;
                         case "sendMediaAction":
                             String action = call.argument("action");
-                            StillmaxNotificationListenerService.sendMediaAction(this, action);
+                            Number posArg = call.argument("positionMs");
+                            long positionMs = posArg != null ? posArg.longValue() : -1L;
+                            StillmaxNotificationListenerService.sendMediaAction(this, action, positionMs);
                             result.success(null);
                             break;
                         case "openNotificationListenerSettings":

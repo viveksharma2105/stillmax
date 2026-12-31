@@ -27,10 +27,13 @@ class _MusicPlayerCardState extends ConsumerState<MusicPlayerCard> {
   Timer? _optimisticResetTimer;
   Timer? _progressTimer;
   String _lastTrackKey = '';
+  String _lastTrackId = '';
   double _progress = 0.0;
   int _durationMs = 0;
   int _positionMs = 0;
   DateTime _positionCapturedAt = DateTime.now();
+  DateTime? _seekHoldUntil;
+  bool _isScrubbing = false;
   bool _effectiveIsPlaying = false;
 
   @override
@@ -42,9 +45,9 @@ class _MusicPlayerCardState extends ConsumerState<MusicPlayerCard> {
 
   void _syncProgressTimer(bool playing, int durationMs) {
     _progressTimer?.cancel();
-    if (!playing || durationMs <= 0) return;
+    if (!playing || durationMs <= 0 || _isScrubbing) return;
     _progressTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted) return;
+      if (!mounted || _isScrubbing) return;
       final elapsed = DateTime.now()
           .difference(_positionCapturedAt)
           .inMilliseconds;
@@ -53,6 +56,42 @@ class _MusicPlayerCardState extends ConsumerState<MusicPlayerCard> {
         setState(() => _progress = next);
       }
     });
+  }
+
+  void _onScrubStart(double fraction) {
+    _progressTimer?.cancel();
+    setState(() {
+      _isScrubbing = true;
+      _progress = fraction.clamp(0.0, 1.0);
+    });
+  }
+
+  void _onScrubUpdate(double fraction) {
+    setState(() {
+      _progress = fraction.clamp(0.0, 1.0);
+    });
+  }
+
+  void _onScrubCancel() {
+    setState(() => _isScrubbing = false);
+    _syncProgressTimer(_effectiveIsPlaying, _durationMs);
+  }
+
+  void _onSeekCommit(double fraction) {
+    final clamped = fraction.clamp(0.0, 1.0);
+    final targetMs = (_durationMs * clamped).round();
+    unawaited(HapticFeedback.selectionClick());
+    setState(() {
+      _isScrubbing = false;
+      _progress = clamped;
+      _positionMs = targetMs;
+      _positionCapturedAt = DateTime.now();
+      _seekHoldUntil = DateTime.now().add(const Duration(milliseconds: 700));
+    });
+    _syncProgressTimer(_effectiveIsPlaying, _durationMs);
+    unawaited(
+      ref.read(appServiceProvider).sendMediaAction('seek', positionMs: targetMs),
+    );
   }
 
   void _sendInstantAction(String action, {bool? optimisticPlaying}) {
@@ -137,20 +176,30 @@ class _MusicPlayerCardState extends ConsumerState<MusicPlayerCard> {
     final durationMs = (mediaInfo['durationMs'] as num?)?.toInt() ?? 0;
     final positionMs = (mediaInfo['positionMs'] as num?)?.toInt() ?? 0;
 
-    final trackKey = '$title|$artist|$durationMs|$positionMs|$nativeIsPlaying';
+    final trackId = '$title|$artist|$durationMs';
+    final trackKey = '$trackId|$positionMs|$nativeIsPlaying';
     if (trackKey != _lastTrackKey) {
+      final isNewTrack = trackId != _lastTrackId;
       _lastTrackKey = trackKey;
+      _lastTrackId = trackId;
+      if (isNewTrack) {
+        _seekHoldUntil = null;
+      }
       if (_optimisticPlaying != null && _optimisticPlaying == nativeIsPlaying) {
         _optimisticPlaying = null;
         _optimisticResetTimer?.cancel();
       }
       _effectiveIsPlaying = _optimisticPlaying ?? nativeIsPlaying;
       _durationMs = durationMs;
-      _positionMs = positionMs;
-      _positionCapturedAt = DateTime.now();
-      _progress = durationMs > 0
-          ? (positionMs / durationMs).clamp(0.0, 1.0)
-          : 0.0;
+      final holdActive =
+          _seekHoldUntil != null && DateTime.now().isBefore(_seekHoldUntil!);
+      if (!_isScrubbing && !holdActive) {
+        _positionMs = positionMs;
+        _positionCapturedAt = DateTime.now();
+        _progress = durationMs > 0
+            ? (positionMs / durationMs).clamp(0.0, 1.0)
+            : 0.0;
+      }
       _syncProgressTimer(_effectiveIsPlaying, durationMs);
     }
 
@@ -172,7 +221,7 @@ class _MusicPlayerCardState extends ConsumerState<MusicPlayerCard> {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 180),
           curve: Curves.easeOutCubic,
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(24),
             gradient: LinearGradient(
@@ -265,15 +314,21 @@ class _MusicPlayerCardState extends ConsumerState<MusicPlayerCard> {
                         color: Colors.white.withValues(alpha: 0.72),
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    if (_durationMs > 0) ...[
+                    const SizedBox(height: 1),
+                    if (_durationMs > 0)
                       _WavyProgressBar(
                         progress: _progress,
+                        durationMs: _durationMs,
                         accent: accent,
                         isPlaying: isPlaying,
-                      ),
-                      const SizedBox(height: 6),
-                    ],
+                        onScrubStart: _onScrubStart,
+                        onScrubUpdate: _onScrubUpdate,
+                        onScrubCancel: _onScrubCancel,
+                        onSeekCommit: _onSeekCommit,
+                      )
+                    else
+                      const SizedBox(height: 20),
+                    const SizedBox(height: 1),
                     Row(
                       children: [
                         _TransportButton(
@@ -282,7 +337,7 @@ class _MusicPlayerCardState extends ConsumerState<MusicPlayerCard> {
                           color: Colors.white.withValues(alpha: 0.9),
                           onTap: () => _sendInstantAction('previous'),
                         ),
-                        const SizedBox(width: 12),
+                        const SizedBox(width: 10),
                         _TransportButton(
                           icon: isPlaying
                               ? Icons.pause_rounded
@@ -296,12 +351,22 @@ class _MusicPlayerCardState extends ConsumerState<MusicPlayerCard> {
                             optimisticPlaying: !isPlaying,
                           ),
                         ),
-                        const SizedBox(width: 12),
+                        const SizedBox(width: 10),
                         _TransportButton(
                           icon: Icons.skip_next_rounded,
                           size: 24,
                           color: Colors.white.withValues(alpha: 0.9),
                           onTap: () => _sendInstantAction('next'),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: _AudioVisualizer(
+                              accent: accent,
+                              isPlaying: isPlaying,
+                            ),
+                          ),
                         ),
                       ],
                     ),
@@ -319,24 +384,49 @@ class _MusicPlayerCardState extends ConsumerState<MusicPlayerCard> {
 class _WavyProgressBar extends StatefulWidget {
   const _WavyProgressBar({
     required this.progress,
+    required this.durationMs,
     required this.accent,
     required this.isPlaying,
+    required this.onScrubStart,
+    required this.onScrubUpdate,
+    required this.onScrubCancel,
+    required this.onSeekCommit,
   });
 
   final double progress;
+  final int durationMs;
   final Color accent;
   final bool isPlaying;
+  final ValueChanged<double> onScrubStart;
+  final ValueChanged<double> onScrubUpdate;
+  final VoidCallback onScrubCancel;
+  final ValueChanged<double> onSeekCommit;
 
   @override
   State<_WavyProgressBar> createState() => _WavyProgressBarState();
 }
 
 class _WavyProgressBarState extends State<_WavyProgressBar>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final AnimationController _waveController = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1400),
   );
+  late final AnimationController _zoomController = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 160),
+  );
+  late final Animation<double> _zoomAnim = CurvedAnimation(
+    parent: _zoomController,
+    curve: Curves.easeOutBack,
+    reverseCurve: Curves.easeInCubic,
+  );
+  late final Listenable _repaintListenable = Listenable.merge([
+    _waveController,
+    _zoomAnim,
+  ]);
+  bool _scrubbing = false;
+  double _dragFraction = 0.0;
 
   @override
   void initState() {
@@ -361,23 +451,135 @@ class _WavyProgressBarState extends State<_WavyProgressBar>
   @override
   void dispose() {
     _waveController.dispose();
+    _zoomController.dispose();
     super.dispose();
+  }
+
+  double _fractionFor(double dx, double width) {
+    if (width <= 0) return 0.0;
+    return (dx / width).clamp(0.0, 1.0).toDouble();
+  }
+
+  String _formatMs(int ms) {
+    final totalSec = math.max(0, ms ~/ 1000);
+    final mins = totalSec ~/ 60;
+    final secs = totalSec % 60;
+    return '$mins:${secs.toString().padLeft(2, '0')}';
+  }
+
+  void _beginScrub(double fraction) {
+    _dragFraction = fraction;
+    if (!_scrubbing) {
+      setState(() => _scrubbing = true);
+    }
+    _zoomController.forward();
+    widget.onScrubStart(fraction);
+  }
+
+  void _updateScrub(double fraction) {
+    _dragFraction = fraction;
+    widget.onScrubUpdate(fraction);
+  }
+
+  void _commitScrub(double fraction) {
+    _dragFraction = fraction;
+    setState(() => _scrubbing = false);
+    _zoomController.reverse();
+    widget.onSeekCommit(fraction);
+  }
+
+  void _cancelScrub() {
+    if (_scrubbing) {
+      setState(() => _scrubbing = false);
+    }
+    _zoomController.reverse();
+    widget.onScrubCancel();
   }
 
   @override
   Widget build(BuildContext context) {
-    return RepaintBoundary(
-      child: SizedBox(
-        height: 10,
-        width: double.infinity,
-        child: CustomPaint(
-          painter: _WavyProgressPainter(
-            progress: widget.progress,
-            accent: widget.accent,
-            phase: _waveController,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final activeFraction = _scrubbing ? _dragFraction : widget.progress;
+        final previewMs = (widget.durationMs * activeFraction).round();
+        final pillLeft = (width * activeFraction - 22.0)
+            .clamp(0.0, math.max(0.0, width - 44.0))
+            .toDouble();
+
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (d) => _beginScrub(_fractionFor(d.localPosition.dx, width)),
+          onTapUp: (d) => _commitScrub(_fractionFor(d.localPosition.dx, width)),
+          onTapCancel: _cancelScrub,
+          onHorizontalDragStart: (d) =>
+              _beginScrub(_fractionFor(d.localPosition.dx, width)),
+          onHorizontalDragUpdate: (d) =>
+              _updateScrub(_fractionFor(d.localPosition.dx, width)),
+          onHorizontalDragEnd: (_) => _commitScrub(_dragFraction),
+          onHorizontalDragCancel: _cancelScrub,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              RepaintBoundary(
+                child: AnimatedBuilder(
+                  animation: _zoomAnim,
+                  builder: (context, child) {
+                    final z = _zoomAnim.value;
+                    return Transform.scale(
+                      scale: 1.0 + 0.035 * z,
+                      child: child,
+                    );
+                  },
+                  child: SizedBox(
+                    height: 20,
+                    width: double.infinity,
+                    child: CustomPaint(
+                      painter: _WavyProgressPainter(
+                        progress: widget.progress,
+                        accent: widget.accent,
+                        phase: _waveController,
+                        zoom: _zoomAnim,
+                        repaint: _repaintListenable,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (_scrubbing)
+                Positioned(
+                  top: -22,
+                  left: pillLeft,
+                  child: IgnorePointer(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xE6101018),
+                        borderRadius: BorderRadius.circular(99),
+                        border: Border.all(
+                          color: widget.accent.withValues(alpha: 0.65),
+                          width: 0.9,
+                        ),
+                      ),
+                      child: Text(
+                        _formatMs(previewMs),
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          color: widget.accent,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
@@ -387,28 +589,33 @@ class _WavyProgressPainter extends CustomPainter {
     required this.progress,
     required this.accent,
     required this.phase,
-  }) : super(repaint: phase);
+    required this.zoom,
+    required Listenable repaint,
+  }) : super(repaint: repaint);
 
   final double progress;
   final Color accent;
   final Animation<double> phase;
+  final Animation<double> zoom;
 
-  static const double _amplitude = 2.8;
   static const double _wavelength = 22.0;
-  static const double _thumbRadius = 3.8;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.width <= 0) return;
+    final z = zoom.value;
+    final safeZ = z.clamp(0.0, 1.25).toDouble();
     final midY = size.height / 2;
+    final thumbRadius = 3.8 + 2.8 * safeZ;
+    final amplitude = 2.8 + 1.8 * safeZ;
     final splitX = (size.width * progress.clamp(0.0, 1.0))
-        .clamp(_thumbRadius, math.max(_thumbRadius, size.width - _thumbRadius))
+        .clamp(thumbRadius, math.max(thumbRadius, size.width - thumbRadius))
         .toDouble();
 
     // Subtle straight track for the unplayed portion.
     final trackPaint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.18)
-      ..strokeWidth = 2.2
+      ..color = Colors.white.withValues(alpha: 0.18 + 0.12 * z.clamp(0.0, 1.0))
+      ..strokeWidth = 2.2 + 0.8 * safeZ
       ..strokeCap = StrokeCap.round;
     if (splitX < size.width - 1) {
       canvas.drawLine(
@@ -422,7 +629,7 @@ class _WavyProgressPainter extends CustomPainter {
     final wavePaint = Paint()
       ..color = accent
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.6
+      ..strokeWidth = 2.6 + 0.9 * safeZ
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
     final path = Path();
@@ -432,7 +639,7 @@ class _WavyProgressPainter extends CustomPainter {
       final taper = ((splitX - x) / 6.0).clamp(0.0, 1.0).toDouble();
       final y = midY +
           math.sin((x / _wavelength) * 2 * math.pi - phaseShift) *
-              _amplitude *
+              amplitude *
               taper;
       if (x == 0) {
         path.moveTo(x, y);
@@ -443,10 +650,19 @@ class _WavyProgressPainter extends CustomPainter {
     path.lineTo(splitX, midY);
     canvas.drawPath(path, wavePaint);
 
+    // Pop halo while touching/scrubbing.
+    if (z > 0.01) {
+      canvas.drawCircle(
+        Offset(splitX, midY),
+        thumbRadius + 6.0 * safeZ,
+        Paint()..color = accent.withValues(alpha: 0.28 * z.clamp(0.0, 1.0)),
+      );
+    }
+
     // Crisp thumb marker at the current playback position.
     canvas.drawCircle(
       Offset(splitX, midY),
-      _thumbRadius,
+      thumbRadius,
       Paint()..color = accent,
     );
   }
@@ -455,7 +671,133 @@ class _WavyProgressPainter extends CustomPainter {
   bool shouldRepaint(covariant _WavyProgressPainter oldDelegate) =>
       oldDelegate.progress != progress ||
       oldDelegate.accent != accent ||
-      oldDelegate.phase != phase;
+      oldDelegate.phase != phase ||
+      oldDelegate.zoom != zoom;
+}
+
+/// GPU-light rhythmic visualizer bars synced to playback state (no RECORD_AUDIO
+/// permission needed; works cleanly with DRM players like Spotify / YouTube Music).
+class _AudioVisualizer extends StatefulWidget {
+  const _AudioVisualizer({
+    required this.accent,
+    required this.isPlaying,
+  });
+
+  final Color accent;
+  final bool isPlaying;
+
+  @override
+  State<_AudioVisualizer> createState() => _AudioVisualizerState();
+}
+
+class _AudioVisualizerState extends State<_AudioVisualizer>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2400),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.isPlaying) {
+      _controller.repeat();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _AudioVisualizer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isPlaying != oldWidget.isPlaying) {
+      if (widget.isPlaying) {
+        _controller.repeat();
+      } else {
+        _controller.stop();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RepaintBoundary(
+      child: SizedBox(
+        width: 48,
+        height: 24,
+        child: CustomPaint(
+          painter: _VisualizerPainter(
+            accent: widget.accent,
+            isPlaying: widget.isPlaying,
+            animation: _controller,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _VisualizerPainter extends CustomPainter {
+  _VisualizerPainter({
+    required this.accent,
+    required this.isPlaying,
+    required this.animation,
+  }) : super(repaint: animation);
+
+  final Color accent;
+  final bool isPlaying;
+  final Animation<double> animation;
+
+  static const int _barCount = 7;
+  static const List<double> _freqs = [2.0, 3.0, 5.0, 4.0, 6.0, 3.0, 2.0];
+  static const List<double> _phases = [0.0, 1.1, 2.3, 0.7, 3.1, 1.8, 2.7];
+  static const List<double> _restHeights = [0.24, 0.36, 0.48, 0.32, 0.44, 0.30, 0.22];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final totalGap = (_barCount - 1) * 3.0;
+    final barWidth = ((size.width - totalGap) / _barCount).clamp(2.5, 5.0);
+    final startX = (size.width - (_barCount * barWidth + totalGap)) / 2;
+    final t = animation.value * 2 * math.pi;
+
+    for (var i = 0; i < _barCount; i++) {
+      final double level;
+      if (isPlaying) {
+        final waveA = 0.5 + 0.5 * math.sin(t * _freqs[i] + _phases[i]);
+        final waveB = 0.5 + 0.5 * math.cos(t * (_freqs[i] * 0.5 + 1.0) - _phases[i]);
+        final envelope = 0.72 + 0.28 * math.sin(i / (_barCount - 1) * math.pi);
+        level = (0.20 + 0.80 * (waveA * 0.65 + waveB * 0.35) * envelope)
+            .clamp(0.18, 1.0)
+            .toDouble();
+      } else {
+        level = _restHeights[i];
+      }
+
+      final barHeight = math.max(3.5, size.height * level);
+      final left = startX + i * (barWidth + 3.0);
+      final top = (size.height - barHeight) / 2;
+      final paint = Paint()
+        ..color = accent.withValues(alpha: isPlaying ? (0.58 + 0.42 * level) : 0.38);
+
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(left, top, barWidth, barHeight),
+          Radius.circular(barWidth / 2),
+        ),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _VisualizerPainter oldDelegate) =>
+      oldDelegate.accent != accent ||
+      oldDelegate.isPlaying != isPlaying ||
+      oldDelegate.animation != animation;
 }
 
 class _TransportButton extends StatefulWidget {

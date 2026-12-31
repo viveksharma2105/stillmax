@@ -405,9 +405,12 @@ class AppService {
     }
   }
 
-  Future<void> sendMediaAction(String action) async {
+  Future<void> sendMediaAction(String action, {int? positionMs}) async {
     try {
-      await _channel.invokeMethod('sendMediaAction', {'action': action});
+      await _channel.invokeMethod('sendMediaAction', {
+        'action': action,
+        'positionMs': ?positionMs,
+      });
     } on PlatformException catch (e) {
       debugPrint('Media action error: ${e.message}');
     }

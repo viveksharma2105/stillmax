@@ -470,6 +470,10 @@ public class StillmaxNotificationListenerService extends NotificationListenerSer
     }
 
     public static void sendMediaAction(Context context, String action) {
+        sendMediaAction(context, action, -1L);
+    }
+
+    public static void sendMediaAction(Context context, String action, long positionMs) {
         if (instance == null || action == null) {
             return;
         }
@@ -506,6 +510,11 @@ public class StillmaxNotificationListenerService extends NotificationListenerSer
                     break;
                 case "previous":
                     controls.skipToPrevious();
+                    break;
+                case "seek":
+                    if (positionMs >= 0L) {
+                        controls.seekTo(positionMs);
+                    }
                     break;
                 case "playPause":
                     PlaybackState state = controller.getPlaybackState();
