@@ -9,6 +9,7 @@ import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.media.MediaMetadata;
 import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
@@ -66,6 +67,8 @@ public class StillmaxNotificationListenerService extends NotificationListenerSer
     private static int lastAlbumArtHeight = -1;
     private static String lastAlbumArtMetadataKey = null;
     private static byte[] cachedAlbumArtBytes = null;
+    private static int cachedDominantColor = 0xFF6D28D9;
+    private static int cachedAccentColor = 0xFF5DE6FF;
 
     private MediaSessionManager mediaSessionManager;
     private MediaController activeMediaController;
@@ -173,10 +176,12 @@ public class StillmaxNotificationListenerService extends NotificationListenerSer
     }
 
     private void attachMediaListeners(List<MediaController> controllers) {
-        MediaController next = (controllers != null && !controllers.isEmpty())
-                ? controllers.get(0)
-                : null;
-        if (activeMediaController == next) {
+        MediaController next = pickBestController(controllers);
+        if (activeMediaController != null && next != null
+                && Objects.equals(activeMediaController.getSessionToken(), next.getSessionToken())) {
+            return;
+        }
+        if (activeMediaController == null && next == null) {
             return;
         }
         if (activeMediaController != null) {
@@ -193,6 +198,24 @@ public class StillmaxNotificationListenerService extends NotificationListenerSer
             }
         }
         emitGhostUpdate();
+    }
+
+    private static MediaController pickBestController(List<MediaController> controllers) {
+        if (controllers == null || controllers.isEmpty()) {
+            return null;
+        }
+        MediaController fallback = null;
+        for (MediaController c : controllers) {
+            if (c == null) continue;
+            PlaybackState ps = c.getPlaybackState();
+            if (ps != null && ps.getState() == PlaybackState.STATE_PLAYING) {
+                return c;
+            }
+            if (fallback == null && c.getMetadata() != null) {
+                fallback = c;
+            }
+        }
+        return fallback != null ? fallback : controllers.get(0);
     }
 
     private void detachMediaListeners() {
@@ -219,6 +242,8 @@ public class StillmaxNotificationListenerService extends NotificationListenerSer
             lastAlbumArtHeight = -1;
             lastAlbumArtMetadataKey = null;
             cachedAlbumArtBytes = null;
+            cachedDominantColor = 0xFF6D28D9;
+            cachedAccentColor = 0xFF5DE6FF;
             return null;
         }
 
@@ -234,14 +259,92 @@ public class StillmaxNotificationListenerService extends NotificationListenerSer
             return cachedAlbumArtBytes;
         }
 
+        // Downscale album art to 192px & JPEG 82 (~100x smaller IPC payload than full-res PNG!).
+        Bitmap working = albumArt;
+        if (working.getConfig() == Bitmap.Config.HARDWARE) {
+            Bitmap copy = working.copy(Bitmap.Config.ARGB_8888, false);
+            if (copy != null) working = copy;
+        }
+        int targetSize = 192;
+        Bitmap scaled = (working.getWidth() > targetSize || working.getHeight() > targetSize)
+                ? Bitmap.createScaledBitmap(working, targetSize, targetSize, true)
+                : working;
+
         ByteArrayOutputStream stream = new ByteArrayOutputStream();
-        albumArt.compress(Bitmap.CompressFormat.PNG, 80, stream);
+        scaled.compress(Bitmap.CompressFormat.JPEG, 82, stream);
         cachedAlbumArtBytes = stream.toByteArray();
+
+        // Fast 24x24 dominant/vibrant color extraction for adaptive card theming.
+        int[] palette = extractAlbumPalette(scaled);
+        cachedDominantColor = palette[0];
+        cachedAccentColor = palette[1];
+
         lastAlbumArtGenerationId = generationId;
         lastAlbumArtWidth = width;
         lastAlbumArtHeight = height;
         lastAlbumArtMetadataKey = metadataKey;
         return cachedAlbumArtBytes;
+    }
+
+    private static int[] extractAlbumPalette(Bitmap source) {
+        try {
+            Bitmap tiny = Bitmap.createScaledBitmap(source, 24, 24, true);
+            double[] hueWeights = new double[12];
+            double[] hueSatSum = new double[12];
+            double[] hueValSum = new double[12];
+            float[] hsv = new float[3];
+            long rSum = 0, gSum = 0, bSum = 0;
+            int total = 0;
+
+            for (int y = 0; y < 24; y++) {
+                for (int x = 0; x < 24; x++) {
+                    int c = tiny.getPixel(x, y);
+                    rSum += Color.red(c);
+                    gSum += Color.green(c);
+                    bSum += Color.blue(c);
+                    total++;
+
+                    Color.colorToHSV(c, hsv);
+                    float sat = hsv[1];
+                    float val = hsv[2];
+                    if (sat > 0.16f && val > 0.14f) {
+                        int bin = Math.min(11, Math.max(0, (int) (hsv[0] / 30f)));
+                        double w = sat * (0.35 + 0.65 * val);
+                        hueWeights[bin] += w;
+                        hueSatSum[bin] += sat * w;
+                        hueValSum[bin] += val * w;
+                    }
+                }
+            }
+
+            int bestBin = -1;
+            double bestW = 0.0;
+            for (int i = 0; i < 12; i++) {
+                if (hueWeights[i] > bestW) {
+                    bestW = hueWeights[i];
+                    bestBin = i;
+                }
+            }
+
+            if (bestBin >= 0 && bestW > 0.3) {
+                float hue = bestBin * 30f + 15f;
+                float avgSat = (float) Math.min(0.75, Math.max(0.38, hueSatSum[bestBin] / bestW));
+                float avgVal = (float) Math.min(0.62, Math.max(0.32, hueValSum[bestBin] / bestW));
+                int dominant = Color.HSVToColor(new float[]{hue, avgSat, avgVal});
+                int accent = Color.HSVToColor(new float[]{(hue + 26f) % 360f, Math.min(0.82f, avgSat + 0.10f), 0.96f});
+                return new int[]{dominant, accent};
+            }
+
+            if (total > 0) {
+                int avg = Color.rgb((int) (rSum / total), (int) (gSum / total), (int) (bSum / total));
+                Color.colorToHSV(avg, hsv);
+                int dominant = Color.HSVToColor(new float[]{hsv[0], Math.min(0.4f, hsv[1]), 0.34f});
+                int accent = Color.HSVToColor(new float[]{hsv[0], Math.min(0.45f, hsv[1]), 0.88f});
+                return new int[]{dominant, accent};
+            }
+        } catch (Throwable ignored) {
+        }
+        return new int[]{0xFF4C1D95, 0xFF5DE6FF};
     }
 
     public static Map<String, Object> getActiveMediaSession(Context context) {
@@ -266,7 +369,10 @@ public class StillmaxNotificationListenerService extends NotificationListenerSer
                 return result;
             }
 
-            MediaController controller = controllers.get(0);
+            MediaController controller = pickBestController(controllers);
+            if (controller == null) {
+                return result;
+            }
             MediaMetadata metadata = controller.getMetadata();
             PlaybackState playbackState = controller.getPlaybackState();
 
@@ -279,6 +385,11 @@ public class StillmaxNotificationListenerService extends NotificationListenerSer
             if (artistName == null) {
                 artistName = metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST);
             }
+            long durationMs = metadata.getLong(MediaMetadata.METADATA_KEY_DURATION);
+            long positionMs = playbackState != null ? playbackState.getPosition() : 0L;
+            long lastUpdateMs = playbackState != null ? playbackState.getLastPositionUpdateTime() : 0L;
+            float speed = playbackState != null ? playbackState.getPlaybackSpeed() : 1.0f;
+
             Bitmap albumArt = metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
             if (albumArt == null) {
                 albumArt = metadata.getBitmap(MediaMetadata.METADATA_KEY_ART);
@@ -291,6 +402,10 @@ public class StillmaxNotificationListenerService extends NotificationListenerSer
             result.put("artistName", artistName != null ? artistName : "Unknown Artist");
             result.put("isPlaying", isPlaying);
             result.put("packageName", controller.getPackageName());
+            result.put("durationMs", Math.max(0L, durationMs));
+            result.put("positionMs", Math.max(0L, positionMs));
+            result.put("lastUpdateMs", Math.max(0L, lastUpdateMs));
+            result.put("speed", speed);
 
             String metadataKey = controller.getPackageName() + "|"
                     + (trackName != null ? trackName : "") + "|"
@@ -301,8 +416,12 @@ public class StillmaxNotificationListenerService extends NotificationListenerSer
                 if (albumArtBytes != null) {
                     result.put("albumArt", albumArtBytes);
                 }
+                result.put("dominantColor", cachedDominantColor);
+                result.put("accentColor", cachedAccentColor);
             } else {
                 getCachedAlbumArtBytes(null, null);
+                result.put("dominantColor", 0xFF3B1E6D);
+                result.put("accentColor", 0xFF5DE6FF);
             }
         } catch (SecurityException e) {
             result.put("error", "notification_access_required");
@@ -332,7 +451,10 @@ public class StillmaxNotificationListenerService extends NotificationListenerSer
                 return;
             }
 
-            MediaController controller = controllers.get(0);
+            MediaController controller = pickBestController(controllers);
+            if (controller == null) {
+                return;
+            }
             MediaController.TransportControls controls = controller.getTransportControls();
 
             switch (action) {
@@ -357,6 +479,9 @@ public class StillmaxNotificationListenerService extends NotificationListenerSer
                     }
                     break;
             }
+            // Push immediate refresh so UI updates right away without waiting for fallback poll.
+            MAIN_HANDLER.postDelayed(StillmaxNotificationListenerService::emitGhostUpdate, 90);
+            MAIN_HANDLER.postDelayed(StillmaxNotificationListenerService::emitGhostUpdate, 350);
         } catch (Exception ignored) {
         }
     }

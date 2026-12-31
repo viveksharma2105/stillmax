@@ -456,6 +456,10 @@ bool _sameMediaSessionPayload(
           (next['packageName'] as String?) &&
       (previous['isPlaying'] as bool? ?? false) ==
           (next['isPlaying'] as bool? ?? false) &&
+      (previous['dominantColor'] as int?) == (next['dominantColor'] as int?) &&
+      (previous['accentColor'] as int?) == (next['accentColor'] as int?) &&
+      (previous['durationMs'] as int?) == (next['durationMs'] as int?) &&
+      (previous['positionMs'] as int?) == (next['positionMs'] as int?) &&
       (previous['error'] as String?) == (next['error'] as String?);
 
   if (!sameMetadata) {

@@ -12,6 +12,7 @@ import '../state/pro_providers.dart';
 import '../theme/app_theme.dart';
 import 'clock_themes.dart';
 import 'home_widget_view.dart';
+import 'music_player_card.dart';
 import 'widget_picker_sheet.dart';
 import 'weather_widget.dart';
 
@@ -46,7 +47,6 @@ class _TimeHeaderState extends ConsumerState<TimeHeader> {
   late final PageController _pageController;
   int _currentPage = 1;
   int _mediaCardTapCount = 0;
-  bool _isPlayPausePressed = false;
   Timer? _tapResetTimer;
 
   @override
@@ -251,186 +251,6 @@ class _TimeHeaderState extends ConsumerState<TimeHeader> {
     );
   }
 
-  Widget _buildMediaPlayerCard(Map<String, dynamic>? mediaInfo) {
-    if (mediaInfo == null || mediaInfo.isEmpty) {
-      return Container(
-        decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.05),
-          borderRadius: BorderRadius.circular(14),
-        ),
-        alignment: Alignment.center,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.music_note_outlined,
-              size: 48,
-              color: Colors.white.withValues(alpha: 0.3),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'No media playing',
-              style: TextStyle(
-                fontSize: 14,
-                color: Colors.white.withValues(alpha: 0.4),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    final title = mediaInfo['trackName'] as String? ?? 'Unknown';
-    final artist = mediaInfo['artistName'] as String? ?? 'Unknown Artist';
-    final isPlaying = mediaInfo['isPlaying'] as bool? ?? false;
-    final albumArtBytes = mediaInfo['albumArt'] as Uint8List?;
-    final albumArtCacheSize = (72 * MediaQuery.devicePixelRatioOf(context))
-        .round();
-
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.3),
-        borderRadius: BorderRadius.circular(14),
-      ),
-      padding: const EdgeInsets.all(12),
-      child: Row(
-        children: [
-          // Album art (left side)
-          Container(
-            width: 72,
-            height: 72,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(8),
-              color: Colors.white.withValues(alpha: 0.1),
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: albumArtBytes != null && albumArtBytes.isNotEmpty
-                  ? Image.memory(
-                      albumArtBytes,
-                      fit: BoxFit.cover,
-                      gaplessPlayback: true,
-                      cacheWidth: albumArtCacheSize,
-                      cacheHeight: albumArtCacheSize,
-                    )
-                  : const Icon(
-                      Icons.music_note,
-                      size: 36,
-                      color: Colors.white54,
-                    ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          // Song info + controls (right side)
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  artist,
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: Colors.white.withValues(alpha: 0.7),
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 8),
-                // Playback controls row
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.start,
-                  children: [
-                    IconButton(
-                      icon: const Icon(
-                        Icons.skip_previous,
-                        color: Colors.white,
-                      ),
-                      iconSize: 28,
-                      onPressed: () {
-                        ref
-                            .read(appServiceProvider)
-                            .sendMediaAction('previous');
-                      },
-                    ),
-                    Listener(
-                      onPointerDown: (_) {
-                        setState(() => _isPlayPausePressed = true);
-                      },
-                      onPointerUp: (_) {
-                        setState(() => _isPlayPausePressed = false);
-                      },
-                      onPointerCancel: (_) {
-                        setState(() => _isPlayPausePressed = false);
-                      },
-                      child: AnimatedScale(
-                        scale: _isPlayPausePressed ? 0.9 : 1.0,
-                        duration: const Duration(milliseconds: 120),
-                        curve: Curves.easeOutBack,
-                        child: IconButton(
-                          icon: AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 220),
-                            switchInCurve: Curves.easeOutCubic,
-                            switchOutCurve: Curves.easeInCubic,
-                            transitionBuilder: (child, animation) {
-                              final scaleAnimation = Tween<double>(
-                                begin: 0.88,
-                                end: 1.0,
-                              ).animate(animation);
-
-                              return FadeTransition(
-                                opacity: animation,
-                                child: ScaleTransition(
-                                  scale: scaleAnimation,
-                                  child: child,
-                                ),
-                              );
-                            },
-                            child: Icon(
-                              isPlaying
-                                  ? Icons.pause_circle_filled
-                                  : Icons.play_circle_filled,
-                              key: ValueKey<bool>(isPlaying),
-                              color: Colors.white,
-                            ),
-                          ),
-                          iconSize: 36,
-                          onPressed: () {
-                            ref
-                                .read(appServiceProvider)
-                                .sendMediaAction(isPlaying ? 'pause' : 'play');
-                          },
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.skip_next, color: Colors.white),
-                      iconSize: 28,
-                      onPressed: () {
-                        ref.read(appServiceProvider).sendMediaAction('next');
-                      },
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final now = ref.watch(liveTimeProvider).valueOrNull ?? DateTime.now();
@@ -439,7 +259,6 @@ class _TimeHeaderState extends ConsumerState<TimeHeader> {
     final showWeatherWidget = settings?.showWeatherWidget ?? true;
     final rightWidgetSlotId = settings?.rightWidgetSlotId;
     final dateText = DateFormat('EEEE, MMMM d').format(now).toUpperCase();
-    final mediaInfo = ref.watch(mediaSessionProvider).valueOrNull;
     final accent = ref.watch(accentPaletteProvider);
 
     final statusBarHeight = MediaQuery.of(context).padding.top;
@@ -461,17 +280,14 @@ class _TimeHeaderState extends ConsumerState<TimeHeader> {
                 }
               },
               children: [
-                GestureDetector(
-                  onTap: _onMediaCardTap,
-                  child: Padding(
-                    padding: EdgeInsets.only(
-                      left: 16,
-                      right: 16,
-                      top: statusBarHeight + 8.0,
-                      bottom: 16,
-                    ),
-                    child: _buildMediaPlayerCard(mediaInfo),
+                Padding(
+                  padding: EdgeInsets.only(
+                    left: 16,
+                    right: 16,
+                    top: statusBarHeight + 8.0,
+                    bottom: 16,
                   ),
+                  child: MusicPlayerCard(onCardTap: _onMediaCardTap),
                 ),
                 Padding(
                   padding: EdgeInsets.only(
