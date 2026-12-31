@@ -96,12 +96,15 @@ class GlassCard extends StatelessWidget {
     );
 
     if (onTap != null) {
-      content = InkWell(
-        onTap: onTap,
-        borderRadius: effectiveBorderRadius,
-        splashColor: (tint ?? AppColors.primary).withValues(alpha: 0.14),
-        highlightColor: (tint ?? AppColors.primary).withValues(alpha: 0.08),
-        child: content,
+      content = Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: effectiveBorderRadius,
+          splashColor: (tint ?? AppColors.primary).withValues(alpha: 0.14),
+          highlightColor: (tint ?? AppColors.primary).withValues(alpha: 0.08),
+          child: content,
+        ),
       );
     }
 

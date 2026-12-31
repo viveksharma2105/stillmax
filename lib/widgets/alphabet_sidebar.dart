@@ -60,8 +60,8 @@ class _AlphabetSidebarState extends State<AlphabetSidebar> {
   double? _touchY;
   int? _activePointerId;
 
-  static const _maxItemHeight = 24.0;
-  static const _minItemHeight = 16.0;
+  static const _maxItemHeight = 22.0;
+  static const _minItemHeight = 10.0;
 
   Duration get _interactionAnimationDuration => _activePointerId == null
       ? const Duration(milliseconds: 100)
@@ -221,11 +221,10 @@ class _AlphabetSidebarState extends State<AlphabetSidebar> {
         : widget.letters.indexOf(displayedActiveLetter);
     final barOpacity = widget.isScrolling ? 0.4 : 1.0;
 
-    return SafeArea(
-      child: SizedBox(
-        width: _effectiveTouchWidth,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
+    return SizedBox(
+      width: _effectiveTouchWidth,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
             final itemHeight = _calculateItemHeight(constraints.maxHeight);
             final indicatorTop =
                 (activeIndex < 0 ? 0 : activeIndex) * itemHeight;
@@ -366,7 +365,6 @@ class _AlphabetSidebarState extends State<AlphabetSidebar> {
             );
           },
         ),
-      ),
     );
   }
 

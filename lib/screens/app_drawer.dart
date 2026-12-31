@@ -198,10 +198,12 @@ class _AppDrawerState extends ConsumerState<AppDrawer> {
         wallpaper.isNotEmpty &&
         wallpaper.length <= kMaxWallpaperBytes;
 
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: _dismissDrawer,
-      child: Stack(
+    return Material(
+      type: MaterialType.transparency,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _dismissDrawer,
+        child: Stack(
         children: [
           Positioned.fill(
             child: RepaintBoundary(
@@ -488,6 +490,7 @@ class _AppDrawerState extends ConsumerState<AppDrawer> {
           ),
         ],
       ),
+      ),
     );
   }
 }
@@ -697,6 +700,9 @@ class _PaletteSearchBar extends StatelessWidget {
                 fontSize: 14,
               ),
               border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              filled: false,
               isDense: true,
               contentPadding: const EdgeInsets.symmetric(vertical: 12),
               prefixIcon: Icon(Icons.search_rounded, size: 20, color: accent),

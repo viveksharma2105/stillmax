@@ -920,16 +920,41 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                   }),
 
                                 const SizedBox(height: 12),
-                                SizedBox(height: navBarHeight + 80),
+                                SizedBox(height: navBarHeight + 108),
                               ],
                             ),
                           ),
                         ),
 
-                        // Alphabet sidebar - stays pinned
+                        // Smooth bottom fade scrim so scrolling apps dissolve cleanly behind dock & nav bar
+                        if (!layoutAdjustMode)
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            height: navBarHeight + 108,
+                            child: IgnorePointer(
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: [
+                                      const Color(0x0009090D),
+                                      const Color(0xC809090D),
+                                      const Color(0xF009090D),
+                                    ],
+                                    stops: const [0.0, 0.52, 1.0],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+
+                        // Alphabet sidebar - pinned cleanly above the floating quick dock
                         Positioned(
                           right: 0,
-                          top: sidebarSpacing,
+                          top: min(sidebarSpacing, 16.0),
                           bottom: navBarHeight + 88,
                           child: AlphabetSidebar(
                             letters: sidebarLetters,

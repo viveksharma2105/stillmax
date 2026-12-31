@@ -359,7 +359,14 @@ class _ProStudioScreenState extends ConsumerState<ProStudioScreen> {
                                 for (final m in FocusMode.values)
                                   ButtonSegment(
                                     value: m,
-                                    label: Text(m.label),
+                                    label: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text(
+                                        m.label,
+                                        maxLines: 1,
+                                        softWrap: false,
+                                      ),
+                                    ),
                                   ),
                               ],
                               selected: {pro.focusMode},

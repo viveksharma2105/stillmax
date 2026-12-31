@@ -186,68 +186,81 @@ class ActionGhostBar extends ConsumerWidget {
                 ? ((ghost.expiresAtMs - nowMs) / 1000).ceil().clamp(0, 60)
                 : 0;
 
-            return GlassCard(
-              borderRadius: BorderRadius.circular(AppRadius.full),
-              blurIntensity: 14,
-              reducedBlur: reducedBlur,
-              accentTint: tint,
-              backgroundColor: Colors.black.withValues(alpha: 0.48),
-              borderColor: tint.withValues(alpha: 0.42),
-              onTap: () => unawaited(_onChipTap(context, ref, ghost)),
-              padding: const EdgeInsets.only(left: 12, right: 6),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    ghost.isOtp
-                        ? Icons.password_rounded
-                        : (ghost.supportsReply
-                              ? Icons.reply_rounded
-                              : Icons.bolt_rounded),
-                    size: 16,
-                    color: tint,
-                  ),
-                  const SizedBox(width: 6),
-                  Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        ghost.isOtp ? 'Copy ${ghost.otpCode}' : ghost.title,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white,
-                          letterSpacing: ghost.isOtp ? 0.6 : 0.0,
-                        ),
-                      ),
-                      Text(
-                        ghost.isOtp
-                            ? '${ghost.appLabel} · ${secondsLeft}s'
-                            : (ghost.supportsReply ? 'Tap to reply' : ghost.appLabel),
-                        style: TextStyle(
-                          fontSize: 9.5,
-                          color: Colors.white.withValues(alpha: 0.6),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(width: 4),
-                  GestureDetector(
-                    onTap: () => unawaited(
-                      ref.read(appServiceProvider).dismissActionGhost(ghost.id),
+            return ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 280),
+              child: GlassCard(
+                borderRadius: BorderRadius.circular(AppRadius.full),
+                blurIntensity: 14,
+                reducedBlur: reducedBlur,
+                accentTint: tint,
+                backgroundColor: Colors.black.withValues(alpha: 0.48),
+                borderColor: tint.withValues(alpha: 0.42),
+                onTap: () => unawaited(_onChipTap(context, ref, ghost)),
+                padding: const EdgeInsets.only(left: 12, right: 6),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      ghost.isOtp
+                          ? Icons.password_rounded
+                          : (ghost.supportsReply
+                                ? Icons.reply_rounded
+                                : Icons.bolt_rounded),
+                      size: 16,
+                      color: tint,
                     ),
-                    behavior: HitTestBehavior.opaque,
-                    child: Padding(
-                      padding: const EdgeInsets.all(4),
-                      child: Icon(
-                        Icons.close_rounded,
-                        size: 14,
-                        color: Colors.white.withValues(alpha: 0.45),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            ghost.isOtp ? 'Copy ${ghost.otpCode}' : ghost.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                              letterSpacing: ghost.isOtp ? 0.6 : 0.0,
+                            ),
+                          ),
+                          Text(
+                            ghost.isOtp
+                                ? '${ghost.appLabel} · ${secondsLeft}s'
+                                : (ghost.supportsReply
+                                      ? 'Tap to reply'
+                                      : ghost.appLabel),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 9.5,
+                              color: Colors.white.withValues(alpha: 0.6),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 4),
+                    GestureDetector(
+                      onTap: () => unawaited(
+                        ref
+                            .read(appServiceProvider)
+                            .dismissActionGhost(ghost.id),
+                      ),
+                      behavior: HitTestBehavior.opaque,
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: Icon(
+                          Icons.close_rounded,
+                          size: 14,
+                          color: Colors.white.withValues(alpha: 0.45),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             );
           },
