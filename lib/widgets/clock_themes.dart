@@ -13,7 +13,6 @@ class ClockStyleSpec {
 
 const List<ClockStyleSpec> kClockStyles = [
   ClockStyleSpec('digital', 'Classic'),
-  ClockStyleSpec('digital_thin', 'Hairline'),
   ClockStyleSpec('analog', 'Analog'),
   ClockStyleSpec('stacked_aurora', 'Aurora'),
   ClockStyleSpec('neon_glass', 'Neon Glass'),
@@ -58,14 +57,21 @@ class ThemedClockFace extends StatelessWidget {
     final secProgress = (time.second % 60) / 60.0;
 
     return switch (styleId) {
-      'analog' => AnalogClock(time: time, size: 126),
-      'digital_thin' => _buildDigital(hh, mm, weight: FontWeight.w200),
-      'stacked_aurora' => _StackedAuroraClock(
+      'analog' => Padding(
+        // Visually balance the circular dial cleanly inside the clock slot.
+        padding: const EdgeInsets.only(left: 34, bottom: 2),
+        child: AnalogClock(
+          time: time,
+          size: 132,
+          primary: primary,
+          secondary: secondary,
+        ),
+      ),
+      'stacked_aurora' => _AuroraWaveClock(
         hh: hh,
         mm: mm,
         ss: ss,
-        primary: primary,
-        secondary: secondary,
+        secProgress: secProgress,
       ),
       'neon_glass' => _NeonGlassClock(
         hh: hh,
@@ -124,84 +130,134 @@ class ThemedClockFace extends StatelessWidget {
   }
 }
 
-/// Editorial stacked lockscreen clock with gradient-masked hours and ticking seconds pill.
-class _StackedAuroraClock extends StatelessWidget {
-  const _StackedAuroraClock({
+/// Cinematic Electric Aurora clock: full-spectrum rose-violet-cyan gradient
+/// typography with ambient glow halo, glass seconds badge, and glowing horizon bar.
+class _AuroraWaveClock extends StatelessWidget {
+  const _AuroraWaveClock({
     required this.hh,
     required this.mm,
     required this.ss,
-    required this.primary,
-    required this.secondary,
+    required this.secProgress,
   });
 
   final String hh;
   final String mm;
   final String ss;
-  final Color primary;
-  final Color secondary;
+  final double secProgress;
+
+  static const _auroraStops = <Color>[
+    Color(0xFFFF6EC7), // electric rose
+    Color(0xFFA855F7), // neon violet
+    Color(0xFF38BDF8), // arctic cyan
+    Color(0xFF34D399), // northern emerald
+  ];
 
   @override
   Widget build(BuildContext context) {
-    return Row(
+    return Column(
       mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.end,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        Row(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            ShaderMask(
-              shaderCallback: (bounds) => LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [primary, secondary],
-              ).createShader(bounds),
-              child: Text(
-                hh,
-                style: const TextStyle(
-                  fontSize: 68,
-                  fontWeight: FontWeight.w800,
-                  color: Colors.white,
-                  height: 0.86,
-                  letterSpacing: -3,
-                  fontFeatures: [FontFeature.tabularFigures()],
+            Stack(
+              children: [
+                // Subtle soft glow behind gradient digits
+                Text(
+                  '$hh:$mm',
+                  style: TextStyle(
+                    fontSize: 84,
+                    fontWeight: FontWeight.w800,
+                    height: 0.94,
+                    letterSpacing: -3.2,
+                    color: Colors.transparent,
+                    shadows: [
+                      Shadow(
+                        color: const Color(0xFFFF6EC7).withValues(alpha: 0.34),
+                        blurRadius: 26,
+                      ),
+                      Shadow(
+                        color: const Color(0xFF38BDF8).withValues(alpha: 0.30),
+                        blurRadius: 34,
+                        offset: const Offset(18, 4),
+                      ),
+                    ],
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
-              ),
+                ShaderMask(
+                  blendMode: BlendMode.srcIn,
+                  shaderCallback: (bounds) => const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: _auroraStops,
+                    stops: [0.0, 0.36, 0.72, 1.0],
+                  ).createShader(bounds),
+                  child: Text(
+                    '$hh:$mm',
+                    style: const TextStyle(
+                      fontSize: 84,
+                      fontWeight: FontWeight.w800,
+                      height: 0.94,
+                      letterSpacing: -3.2,
+                      color: Colors.white,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+              ],
             ),
-            Text(
-              mm,
-              style: TextStyle(
-                fontSize: 68,
-                fontWeight: FontWeight.w800,
-                color: Colors.white.withValues(alpha: 0.96),
-                height: 0.86,
-                letterSpacing: -3,
-                fontFeatures: const [FontFeature.tabularFigures()],
+            const SizedBox(width: 8),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(999),
+                  gradient: LinearGradient(
+                    colors: [
+                      const Color(0xFFFF6EC7).withValues(alpha: 0.22),
+                      const Color(0xFF38BDF8).withValues(alpha: 0.22),
+                    ],
+                  ),
+                  border: Border.all(
+                    color: const Color(0xFF38BDF8).withValues(alpha: 0.45),
+                  ),
+                ),
+                child: Text(
+                  ss,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFFCCFBF1),
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
               ),
             ),
           ],
         ),
-        const SizedBox(width: 10),
-        Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(999),
-              color: secondary.withValues(alpha: 0.16),
-              border: Border.all(
-                color: secondary.withValues(alpha: 0.45),
-                width: 1,
-              ),
-            ),
-            child: Text(
-              ss,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: secondary,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
+        const SizedBox(height: 6),
+        SizedBox(
+          width: 224,
+          height: 2.8,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(99),
+            child: Stack(
+              children: [
+                Container(color: Colors.white.withValues(alpha: 0.10)),
+                FractionallySizedBox(
+                  widthFactor: secProgress.clamp(0.03, 1.0),
+                  child: const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(colors: _auroraStops),
+                    ),
+                    child: SizedBox.expand(),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -371,13 +427,13 @@ class _ChronoArcClock extends StatelessWidget {
           children: [
             Text(
               hh,
-              style: TextStyle(
+              style: const TextStyle(
                 fontSize: 54,
                 fontWeight: FontWeight.w700,
                 color: Colors.white,
                 height: 0.92,
                 letterSpacing: 2,
-                fontFeatures: const [FontFeature.tabularFigures()],
+                fontFeatures: [FontFeature.tabularFigures()],
               ),
             ),
             Text(
@@ -414,7 +470,6 @@ class _ChronoRingPainter extends CustomPainter {
     final center = Offset(size.width / 2, size.height / 2);
     final radius = math.min(size.width, size.height) / 2 - 6;
 
-    // Track ring
     canvas.drawCircle(
       center,
       radius,
@@ -424,7 +479,6 @@ class _ChronoRingPainter extends CustomPainter {
         ..strokeWidth = 5,
     );
 
-    // Subtle 12-tick bezel
     final tickPaint = Paint()
       ..color = Colors.white.withValues(alpha: 0.28)
       ..strokeWidth = 1.4
@@ -444,7 +498,6 @@ class _ChronoRingPainter extends CustomPainter {
       );
     }
 
-    // Active sweeping arc
     final rect = Rect.fromCircle(center: center, radius: radius);
     final sweep = math.max(0.08, progress * 2 * math.pi);
     final arcPaint = Paint()
@@ -519,7 +572,6 @@ class _SplitFlipClock extends StatelessWidget {
               fontFeatures: [FontFeature.tabularFigures()],
             ),
           ),
-          // Center split-flap crease
           Positioned(
             left: 0,
             right: 0,

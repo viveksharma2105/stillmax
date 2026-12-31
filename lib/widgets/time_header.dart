@@ -528,53 +528,44 @@ class _TimeHeaderState extends ConsumerState<TimeHeader> {
                                 ),
                               ),
                               const SizedBox(height: 6),
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    dateText,
-                                    style: TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w400,
-                                      color: Colors.white.withValues(
-                                        alpha: 0.58,
+                              Text(
+                                dateText,
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w400,
+                                  color: Colors.white.withValues(alpha: 0.58),
+                                  letterSpacing: 1.4,
+                                ),
+                              ),
+                              if (_clockStyleBadge != null) ...[
+                                const SizedBox(height: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: accent.secondary.withValues(
+                                      alpha: 0.18,
+                                    ),
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color: accent.secondary.withValues(
+                                        alpha: 0.45,
                                       ),
-                                      letterSpacing: 1.4,
                                     ),
                                   ),
-                                  if (_clockStyleBadge != null) ...[
-                                    const SizedBox(width: 10),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 2,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: accent.secondary.withValues(
-                                          alpha: 0.18,
-                                        ),
-                                        borderRadius: BorderRadius.circular(
-                                          999,
-                                        ),
-                                        border: Border.all(
-                                          color: accent.secondary.withValues(
-                                            alpha: 0.45,
-                                          ),
-                                        ),
-                                      ),
-                                      child: Text(
-                                        _clockStyleBadge!,
-                                        style: TextStyle(
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.w700,
-                                          color: accent.secondary,
-                                          letterSpacing: 0.8,
-                                        ),
-                                      ),
+                                  child: Text(
+                                    _clockStyleBadge!,
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                      color: accent.secondary,
+                                      letterSpacing: 0.8,
                                     ),
-                                  ],
-                                ],
-                              ),
+                                  ),
+                                ),
+                              ],
                             ],
                           ),
                         ),

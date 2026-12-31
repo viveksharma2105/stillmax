@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:stillmax/widgets/clock_themes.dart';
 
 void main() {
-  test('nextClockStyle cycles cleanly through all 7 themes and wraps', () {
+  test('nextClockStyle cycles cleanly through all 6 themes and wraps', () {
     var current = kClockStyles.first.id;
     final visited = <String>{current};
     for (var i = 0; i < kClockStyles.length - 1; i++) {
