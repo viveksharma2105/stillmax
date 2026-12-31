@@ -718,49 +718,62 @@ public class MainActivity extends FlutterActivity {
     private void getAvailableWidgets(MethodChannel.Result result) {
         try {
             ensureAppWidgetHost();
-            PackageManager pm = getPackageManager();
-            List<AppWidgetProviderInfo> providers = appWidgetManager.getInstalledProviders();
-            List<Map<String, Object>> widgets = new ArrayList<>();
+            final AppWidgetManager manager = appWidgetManager;
+            final PackageManager pm = getPackageManager();
+            appExecutor.execute(() -> {
+                try {
+                    List<AppWidgetProviderInfo> providers = manager.getInstalledProviders();
+                    List<Map<String, Object>> widgets = new ArrayList<>();
 
-            for (AppWidgetProviderInfo providerInfo : providers) {
-                if (providerInfo == null || providerInfo.provider == null) {
-                    continue;
+                    for (AppWidgetProviderInfo providerInfo : providers) {
+                        if (providerInfo == null || providerInfo.provider == null) {
+                            continue;
+                        }
+
+                        ComponentName provider = providerInfo.provider;
+                        CharSequence loadedLabel = providerInfo.loadLabel(pm);
+                        String label = loadedLabel != null && loadedLabel.length() > 0
+                                ? loadedLabel.toString()
+                                : provider.getClassName();
+
+                        Map<String, Object> item = new HashMap<>();
+                        item.put("label", label);
+                        item.put("packageName", provider.getPackageName());
+                        item.put("className", provider.getClassName());
+                        item.put("minWidth", providerInfo.minWidth);
+                        item.put("minHeight", providerInfo.minHeight);
+
+                        byte[] preview = loadWidgetPreview(pm, providerInfo);
+                        if (preview != null) {
+                            item.put("preview", preview);
+                        }
+
+                        widgets.add(item);
+                    }
+
+                    mainHandler.post(() -> result.success(widgets));
+                } catch (Exception e) {
+                    mainHandler.post(() -> result.error(
+                            "WIDGET_LIST_ERROR",
+                            "Failed to get widgets: " + e.getMessage(),
+                            null
+                    ));
                 }
-
-                ComponentName provider = providerInfo.provider;
-                CharSequence loadedLabel = providerInfo.loadLabel(pm);
-                String label = loadedLabel != null && loadedLabel.length() > 0
-                        ? loadedLabel.toString()
-                        : provider.getClassName();
-
-                Map<String, Object> item = new HashMap<>();
-                item.put("label", label);
-                item.put("packageName", provider.getPackageName());
-                item.put("className", provider.getClassName());
-                item.put("minWidth", providerInfo.minWidth);
-                item.put("minHeight", providerInfo.minHeight);
-
-                byte[] preview = loadWidgetPreview(providerInfo);
-                if (preview != null) {
-                    item.put("preview", preview);
-                }
-
-                widgets.add(item);
-            }
-
-            result.success(widgets);
+            });
+        } catch (RejectedExecutionException e) {
+            result.error("WIDGET_LIST_ERROR", "Widget loader busy", null);
         } catch (Exception e) {
             result.error("WIDGET_LIST_ERROR", "Failed to get widgets: " + e.getMessage(), null);
         }
     }
 
-    private byte[] loadWidgetPreview(AppWidgetProviderInfo providerInfo) {
+    private byte[] loadWidgetPreview(PackageManager pm, AppWidgetProviderInfo providerInfo) {
         try {
             if (providerInfo.previewImage == 0 || providerInfo.provider == null) {
                 return null;
             }
 
-            Resources providerResources = getPackageManager().getResourcesForApplication(
+            Resources providerResources = pm.getResourcesForApplication(
                     providerInfo.provider.getPackageName()
             );
             Drawable previewDrawable;
@@ -774,7 +787,53 @@ public class MainActivity extends FlutterActivity {
                 return null;
             }
 
-            return drawableToByteArray(previewDrawable);
+            final int maxDim = 240;
+            Bitmap bitmap;
+            boolean ownsBitmap = false;
+            if (previewDrawable instanceof BitmapDrawable
+                    && ((BitmapDrawable) previewDrawable).getBitmap() != null) {
+                Bitmap raw = ((BitmapDrawable) previewDrawable).getBitmap();
+                int w = raw.getWidth();
+                int h = raw.getHeight();
+                if (w <= 0 || h <= 0) {
+                    return null;
+                }
+                if (w > maxDim || h > maxDim) {
+                    float scale = Math.min((float) maxDim / w, (float) maxDim / h);
+                    int tw = Math.max(1, Math.round(w * scale));
+                    int th = Math.max(1, Math.round(h * scale));
+                    bitmap = Bitmap.createScaledBitmap(raw, tw, th, true);
+                    ownsBitmap = bitmap != raw;
+                } else {
+                    bitmap = raw;
+                }
+            } else {
+                int w = previewDrawable.getIntrinsicWidth();
+                int h = previewDrawable.getIntrinsicHeight();
+                if (w <= 0 || h <= 0) {
+                    w = maxDim;
+                    h = maxDim;
+                }
+                float scale = Math.min(1f, Math.min((float) maxDim / w, (float) maxDim / h));
+                int tw = Math.max(1, Math.round(w * scale));
+                int th = Math.max(1, Math.round(h * scale));
+                bitmap = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888);
+                ownsBitmap = true;
+                Canvas canvas = new Canvas(bitmap);
+                previewDrawable.setBounds(0, 0, tw, th);
+                previewDrawable.draw(canvas);
+            }
+
+            ByteArrayOutputStream stream = new ByteArrayOutputStream();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSY, 75, stream);
+            } else {
+                bitmap.compress(Bitmap.CompressFormat.WEBP, 75, stream);
+            }
+            if (ownsBitmap) {
+                bitmap.recycle();
+            }
+            return stream.toByteArray();
         } catch (Exception ignored) {
             return null;
         }

@@ -94,7 +94,7 @@ class _StillmaxSettingsScreenState
     );
   }
 
-  Future<void> _addHeaderWidgetSlot(bool leftSlot) async {
+  Future<void> _addRightWidgetSlot() async {
     final selected = await showModalBottomSheet<AvailableWidgetInfo>(
       context: context,
       backgroundColor: Colors.transparent,
@@ -131,14 +131,10 @@ class _StillmaxSettingsScreenState
       minHeight: selected.minHeight,
     );
     if (!mounted) return;
-    if (leftSlot) {
-      await settingsNotifier.setLeftWidgetSlot(appWidgetId);
-    } else {
-      await settingsNotifier.setRightWidgetSlot(appWidgetId);
-    }
+    await settingsNotifier.setRightWidgetSlot(appWidgetId);
   }
 
-  Future<void> _removeHeaderWidgetSlot(int widgetId, bool leftSlot) async {
+  Future<void> _removeRightWidgetSlot(int widgetId) async {
     final confirm = await _confirmDialog(
       title: 'Remove widget?',
       content: 'This clears the widget from your header slot.',
@@ -149,11 +145,7 @@ class _StillmaxSettingsScreenState
     if (!mounted) return;
     await ref.read(widgetListProvider.notifier).removeWidget(widgetId);
     if (!mounted) return;
-    if (leftSlot) {
-      await ref.read(settingsNotifierProvider).setLeftWidgetSlot(null);
-    } else {
-      await ref.read(settingsNotifierProvider).setRightWidgetSlot(null);
-    }
+    await ref.read(settingsNotifierProvider).setRightWidgetSlot(null);
   }
 
   Future<void> _addFavourite() async {
@@ -366,7 +358,6 @@ class _StillmaxSettingsScreenState
     final scale = settings?.fontScaleFactor ?? 1.0;
     final clockStyle = settings?.clockStyle ?? 'digital';
     final showWeatherWidget = settings?.showWeatherWidget ?? true;
-    final leftWidgetSlotId = settings?.leftWidgetSlotId;
     final rightWidgetSlotId = settings?.rightWidgetSlotId;
     final iconTheme = ref.watch(iconThemeProvider);
     final iconColorFilter = IconThemeService.getColorFilterForTheme(iconTheme);
@@ -549,7 +540,7 @@ class _StillmaxSettingsScreenState
                         _GlassSection(
                           icon: Icons.dashboard_customize_rounded,
                           title: 'Home & Header',
-                          subtitle: 'Spacing, weather, and widget slots',
+                          subtitle: 'Spacing, weather, and right header widget',
                           accent: accent.primary,
                           scale: scale,
                           children: [
@@ -584,33 +575,14 @@ class _StillmaxSettingsScreenState
                             ),
                             _GlassDivider(),
                             _HeaderWidgetSlotRow(
-                              title: 'Left Widget Slot',
-                              widgetId: leftWidgetSlotId,
-                              scale: scale,
-                              onAdd: () => unawaited(_addHeaderWidgetSlot(true)),
-                              onRemove: leftWidgetSlotId == null
-                                  ? null
-                                  : () => unawaited(
-                                      _removeHeaderWidgetSlot(
-                                        leftWidgetSlotId,
-                                        true,
-                                      ),
-                                    ),
-                            ),
-                            _GlassDivider(),
-                            _HeaderWidgetSlotRow(
                               title: 'Right Widget Slot',
                               widgetId: rightWidgetSlotId,
                               scale: scale,
-                              onAdd: () =>
-                                  unawaited(_addHeaderWidgetSlot(false)),
+                              onAdd: () => unawaited(_addRightWidgetSlot()),
                               onRemove: rightWidgetSlotId == null
                                   ? null
                                   : () => unawaited(
-                                      _removeHeaderWidgetSlot(
-                                        rightWidgetSlotId,
-                                        false,
-                                      ),
+                                      _removeRightWidgetSlot(rightWidgetSlotId),
                                     ),
                             ),
                           ],

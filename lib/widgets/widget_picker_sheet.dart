@@ -39,7 +39,7 @@ class WidgetPickerSheet extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 12),
-              Flexible(
+              Expanded(
                 child: widgetsFuture.when(
                   data: (items) {
                     if (items.isEmpty) {
@@ -55,8 +55,9 @@ class WidgetPickerSheet extends ConsumerWidget {
                         ),
                       );
                     }
+                    final previewCachePx =
+                        (180 * MediaQuery.devicePixelRatioOf(context)).round();
                     return GridView.builder(
-                      shrinkWrap: true,
                       itemCount: items.length,
                       gridDelegate:
                           const SliverGridDelegateWithFixedCrossAxisCount(
@@ -67,14 +68,17 @@ class WidgetPickerSheet extends ConsumerWidget {
                           ),
                       itemBuilder: (context, index) {
                         final item = items[index];
-                        return _WidgetTile(
-                          info: item,
-                          onTap: () async {
-                            if (!context.mounted) {
-                              return;
-                            }
-                            Navigator.of(context).pop(item);
-                          },
+                        return RepaintBoundary(
+                          child: _WidgetTile(
+                            info: item,
+                            previewCachePx: previewCachePx,
+                            onTap: () async {
+                              if (!context.mounted) {
+                                return;
+                              }
+                              Navigator.of(context).pop(item);
+                            },
+                          ),
                         );
                       },
                     );
@@ -113,9 +117,14 @@ final availableWidgetsProvider = FutureProvider<List<AvailableWidgetInfo>>((
 });
 
 class _WidgetTile extends StatelessWidget {
-  const _WidgetTile({required this.info, required this.onTap});
+  const _WidgetTile({
+    required this.info,
+    required this.previewCachePx,
+    required this.onTap,
+  });
 
   final AvailableWidgetInfo info;
+  final int previewCachePx;
   final Future<void> Function() onTap;
 
   @override
@@ -149,6 +158,7 @@ class _WidgetTile extends StatelessWidget {
                             fit: BoxFit.cover,
                             width: double.infinity,
                             height: double.infinity,
+                            cacheWidth: previewCachePx,
                             gaplessPlayback: true,
                           ),
                         )
