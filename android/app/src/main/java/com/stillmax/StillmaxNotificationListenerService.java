@@ -1,35 +1,160 @@
 package com.stillmax;
 
+import android.app.Notification;
+import android.app.PendingIntent;
+import android.app.RemoteInput;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.media.MediaMetadata;
 import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
 import android.media.session.PlaybackState;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
+import android.text.TextUtils;
 
 import java.io.ByteArrayOutputStream;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class StillmaxNotificationListenerService extends NotificationListenerService {
+    public interface GhostEventListener {
+        void onGhostUpdate();
+    }
+
+    private static final int MAX_GHOST_CHIPS = 12;
+    private static final long OTP_TTL_MS = 60_000L;
+    private static final long ACTION_TTL_MS = 4 * 60 * 60 * 1000L;
+    private static final Pattern OTP_CONTEXT_PATTERN = Pattern.compile(
+            "(?i)\\b(otp|code|verification|verify|passcode|pin|one[-\\s]?time|2fa|auth(?:entication)?|security\\s+code)\\b"
+    );
+    private static final Pattern OTP_DIGITS_PATTERN = Pattern.compile("(?<!\\d)(\\d{4,8})(?!\\d)");
+
     private static StillmaxNotificationListenerService instance;
+    private static GhostEventListener ghostEventListener;
+    private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
+
     private static final Set<String> ACTIVE_NOTIFICATION_PACKAGES =
             ConcurrentHashMap.newKeySet();
     private static final ConcurrentHashMap<String, Integer> NOTIFICATION_COUNTS =
             new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<String, GhostRecord> ACTION_GHOSTS =
+            new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<String, String> DISMISSED_KEYS =
+            new ConcurrentHashMap<>();
+
     private static int lastAlbumArtGenerationId = -1;
     private static int lastAlbumArtWidth = -1;
     private static int lastAlbumArtHeight = -1;
     private static String lastAlbumArtMetadataKey = null;
     private static byte[] cachedAlbumArtBytes = null;
+
+    private MediaSessionManager mediaSessionManager;
+    private MediaController activeMediaController;
+    private final MediaSessionManager.OnActiveSessionsChangedListener sessionsChangedListener =
+            this::attachMediaListeners;
+    private final MediaController.Callback mediaCallback = new MediaController.Callback() {
+        @Override
+        public void onPlaybackStateChanged(PlaybackState state) {
+            emitGhostUpdate();
+        }
+
+        @Override
+        public void onMetadataChanged(MediaMetadata metadata) {
+            emitGhostUpdate();
+        }
+    };
+
+    private static final class GhostRecord {
+        final String id;
+        final String notificationKey;
+        final String kind; // "otp", "reply", "action"
+        final String title;
+        final String subtitle;
+        final String packageName;
+        final String appLabel;
+        final String otpCode;
+        final boolean supportsReply;
+        final String remoteInputKey;
+        final Notification.Action action;
+        final long postedAtMs;
+        final long expiresAtMs;
+
+        GhostRecord(
+                String id,
+                String notificationKey,
+                String kind,
+                String title,
+                String subtitle,
+                String packageName,
+                String appLabel,
+                String otpCode,
+                boolean supportsReply,
+                String remoteInputKey,
+                Notification.Action action,
+                long postedAtMs,
+                long expiresAtMs
+        ) {
+            this.id = id;
+            this.notificationKey = notificationKey;
+            this.kind = kind;
+            this.title = title;
+            this.subtitle = subtitle;
+            this.packageName = packageName;
+            this.appLabel = appLabel;
+            this.otpCode = otpCode;
+            this.supportsReply = supportsReply;
+            this.remoteInputKey = remoteInputKey;
+            this.action = action;
+            this.postedAtMs = postedAtMs;
+            this.expiresAtMs = expiresAtMs;
+        }
+
+        Map<String, Object> toMap() {
+            Map<String, Object> map = new HashMap<>();
+            map.put("id", id);
+            map.put("kind", kind);
+            map.put("title", title);
+            map.put("subtitle", subtitle);
+            map.put("packageName", packageName);
+            map.put("appLabel", appLabel);
+            map.put("otpCode", otpCode != null ? otpCode : "");
+            map.put("supportsReply", supportsReply);
+            map.put("postedAtMs", postedAtMs);
+            map.put("expiresAtMs", expiresAtMs);
+            return map;
+        }
+    }
+
+    public static void setGhostEventListener(GhostEventListener listener) {
+        ghostEventListener = listener;
+    }
+
+    private static void emitGhostUpdate() {
+        final GhostEventListener listener = ghostEventListener;
+        if (listener == null) {
+            return;
+        }
+        MAIN_HANDLER.post(listener::onGhostUpdate);
+    }
 
     @Override
     public void onCreate() {
@@ -40,8 +165,51 @@ public class StillmaxNotificationListenerService extends NotificationListenerSer
     @Override
     public void onDestroy() {
         super.onDestroy();
+        detachMediaListeners();
         instance = null;
+        ACTION_GHOSTS.clear();
+        DISMISSED_KEYS.clear();
         getCachedAlbumArtBytes(null, null);
+    }
+
+    private void attachMediaListeners(List<MediaController> controllers) {
+        MediaController next = (controllers != null && !controllers.isEmpty())
+                ? controllers.get(0)
+                : null;
+        if (activeMediaController == next) {
+            return;
+        }
+        if (activeMediaController != null) {
+            try {
+                activeMediaController.unregisterCallback(mediaCallback);
+            } catch (Exception ignored) {
+            }
+        }
+        activeMediaController = next;
+        if (activeMediaController != null) {
+            try {
+                activeMediaController.registerCallback(mediaCallback, MAIN_HANDLER);
+            } catch (Exception ignored) {
+            }
+        }
+        emitGhostUpdate();
+    }
+
+    private void detachMediaListeners() {
+        if (activeMediaController != null) {
+            try {
+                activeMediaController.unregisterCallback(mediaCallback);
+            } catch (Exception ignored) {
+            }
+            activeMediaController = null;
+        }
+        if (mediaSessionManager != null) {
+            try {
+                mediaSessionManager.removeOnActiveSessionsChangedListener(sessionsChangedListener);
+            } catch (Exception ignored) {
+            }
+            mediaSessionManager = null;
+        }
     }
 
     private static synchronized byte[] getCachedAlbumArtBytes(Bitmap albumArt, String metadataKey) {
@@ -146,7 +314,7 @@ public class StillmaxNotificationListenerService extends NotificationListenerSer
     }
 
     public static void sendMediaAction(Context context, String action) {
-        if (instance == null) {
+        if (instance == null || action == null) {
             return;
         }
 
@@ -201,45 +369,308 @@ public class StillmaxNotificationListenerService extends NotificationListenerSer
         return new HashMap<>(NOTIFICATION_COUNTS);
     }
 
-    private void updateCounts() {
-        NOTIFICATION_COUNTS.clear();
-        StatusBarNotification[] active = getActiveNotifications();
-        if (active == null) return;
-        for (StatusBarNotification notification : active) {
-            String pkg = notification.getPackageName();
-            if (pkg != null) {
-                NOTIFICATION_COUNTS.put(pkg, NOTIFICATION_COUNTS.getOrDefault(pkg, 0) + 1);
+    public static List<Map<String, Object>> getActionGhostsSnapshot() {
+        long now = System.currentTimeMillis();
+        ACTION_GHOSTS.entrySet().removeIf(entry -> entry.getValue().expiresAtMs <= now);
+
+        List<GhostRecord> records = new ArrayList<>(ACTION_GHOSTS.values());
+        records.sort(Comparator
+                .comparingInt((GhostRecord r) -> "otp".equals(r.kind) ? 0 : ("reply".equals(r.kind) ? 1 : 2))
+                .thenComparing(Comparator.comparingLong((GhostRecord r) -> r.postedAtMs).reversed()));
+
+        List<Map<String, Object>> result = new ArrayList<>();
+        int count = Math.min(records.size(), MAX_GHOST_CHIPS);
+        for (int i = 0; i < count; i++) {
+            result.add(records.get(i).toMap());
+        }
+        return result;
+    }
+
+    public static boolean triggerActionGhost(Context context, String ghostId, String replyText) {
+        if (ghostId == null || ghostId.isEmpty()) {
+            return false;
+        }
+        GhostRecord record = ACTION_GHOSTS.get(ghostId);
+        if (record == null || record.action == null || record.action.actionIntent == null) {
+            return false;
+        }
+        try {
+            if (record.supportsReply && record.remoteInputKey != null) {
+                RemoteInput[] inputs = record.action.getRemoteInputs();
+                if (inputs == null || inputs.length == 0) {
+                    return false;
+                }
+                Intent intent = new Intent();
+                Bundle bundle = new Bundle();
+                bundle.putCharSequence(record.remoteInputKey, replyText != null ? replyText : "");
+                RemoteInput.addResultsToIntent(inputs, intent, bundle);
+                record.action.actionIntent.send(context, 0, intent);
+            } else {
+                record.action.actionIntent.send();
+            }
+            ACTION_GHOSTS.remove(ghostId);
+            emitGhostUpdate();
+            return true;
+        } catch (PendingIntent.CanceledException e) {
+            ACTION_GHOSTS.remove(ghostId);
+            emitGhostUpdate();
+            return false;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    public static boolean dismissActionGhost(String ghostId) {
+        if (ghostId == null || ghostId.isEmpty()) {
+            return false;
+        }
+        GhostRecord removed = ACTION_GHOSTS.remove(ghostId);
+        if (removed != null) {
+            DISMISSED_KEYS.put(removed.notificationKey, removed.kind);
+            emitGhostUpdate();
+            return true;
+        }
+        return false;
+    }
+
+    private String resolveAppLabel(String packageName) {
+        try {
+            PackageManager pm = getPackageManager();
+            ApplicationInfo info = pm.getApplicationInfo(packageName, 0);
+            CharSequence label = pm.getApplicationLabel(info);
+            return label != null ? label.toString() : packageName;
+        } catch (Exception ignored) {
+            return packageName;
+        }
+    }
+
+    private static String extractOtpCode(String text) {
+        if (TextUtils.isEmpty(text)) {
+            return null;
+        }
+        if (!OTP_CONTEXT_PATTERN.matcher(text).find()) {
+            return null;
+        }
+        Matcher matcher = OTP_DIGITS_PATTERN.matcher(text);
+        while (matcher.find()) {
+            String candidate = matcher.group(1);
+            if (candidate != null && candidate.length() >= 4 && candidate.length() <= 8) {
+                return candidate;
             }
         }
+        return null;
+    }
+
+    private void rebuildNotificationsState() {
+        StatusBarNotification[] active = null;
+        try {
+            active = getActiveNotifications();
+        } catch (Exception ignored) {
+        }
+
+        NOTIFICATION_COUNTS.clear();
+        ACTIVE_NOTIFICATION_PACKAGES.clear();
+        if (active == null) {
+            ACTION_GHOSTS.clear();
+            emitGhostUpdate();
+            return;
+        }
+
+        Set<String> liveKeys = new HashSet<>();
+        long now = System.currentTimeMillis();
+        Map<String, GhostRecord> nextGhosts = new HashMap<>();
+
+        for (StatusBarNotification sbn : active) {
+            if (sbn == null) {
+                continue;
+            }
+            String pkg = sbn.getPackageName();
+            if (pkg == null) {
+                continue;
+            }
+            NOTIFICATION_COUNTS.put(pkg, NOTIFICATION_COUNTS.getOrDefault(pkg, 0) + 1);
+            ACTIVE_NOTIFICATION_PACKAGES.add(pkg);
+
+            Notification notification = sbn.getNotification();
+            if (notification == null) {
+                continue;
+            }
+            if ((notification.flags & Notification.FLAG_GROUP_SUMMARY) != 0) {
+                continue;
+            }
+            if (pkg.equals(getPackageName())) {
+                continue;
+            }
+            String key = sbn.getKey();
+            if (key == null) {
+                continue;
+            }
+            liveKeys.add(key);
+
+            if (DISMISSED_KEYS.containsKey(key)) {
+                continue;
+            }
+
+            Bundle extras = notification.extras;
+            if (extras == null) {
+                continue;
+            }
+            String title = safeString(extras.getCharSequence(Notification.EXTRA_TITLE));
+            String text = safeString(extras.getCharSequence(Notification.EXTRA_TEXT));
+            String bigText = safeString(extras.getCharSequence(Notification.EXTRA_BIG_TEXT));
+            String body = !bigText.isEmpty() ? bigText : text;
+            long postedAt = sbn.getPostTime() > 0 ? sbn.getPostTime() : now;
+            String appLabel = resolveAppLabel(pkg);
+
+            // 1. Contextual OTP detection (RAM-only, short TTL, no logging)
+            String otp = extractOtpCode(title + " " + body);
+            if (otp != null && (now - postedAt) < OTP_TTL_MS) {
+                String otpId = "otp:" + key.hashCode() + ":" + otp.hashCode();
+                nextGhosts.put(otpId, new GhostRecord(
+                        otpId,
+                        key,
+                        "otp",
+                        "OTP " + otp,
+                        appLabel,
+                        pkg,
+                        appLabel,
+                        otp,
+                        false,
+                        null,
+                        null,
+                        postedAt,
+                        postedAt + OTP_TTL_MS
+                ));
+            }
+
+            // Skip ongoing media/foreground notifications for action chips
+            if (sbn.isOngoing() || Notification.CATEGORY_TRANSPORT.equals(notification.category)) {
+                continue;
+            }
+
+            Notification.Action[] actions = notification.actions;
+            if (actions == null || actions.length == 0) {
+                continue;
+            }
+
+            Notification.Action replyAction = null;
+            String replyInputKey = null;
+            Notification.Action quickAction = null;
+
+            for (Notification.Action act : actions) {
+                if (act == null || act.title == null || act.actionIntent == null) {
+                    continue;
+                }
+                RemoteInput[] inputs = act.getRemoteInputs();
+                if (replyAction == null && inputs != null && inputs.length > 0 && inputs[0].getAllowFreeFormInput()) {
+                    replyAction = act;
+                    replyInputKey = inputs[0].getResultKey();
+                    continue;
+                }
+                String labelLower = act.title.toString().toLowerCase(Locale.ROOT);
+                if (quickAction == null && (
+                        labelLower.contains("read")
+                                || labelLower.contains("mute")
+                                || labelLower.contains("archive")
+                                || labelLower.contains("join")
+                                || labelLower.contains("done")
+                                || labelLower.contains("track")
+                                || labelLower.contains("dismiss")
+                                || labelLower.contains("delete")
+                )) {
+                    quickAction = act;
+                }
+            }
+
+            String senderLabel = !title.isEmpty() ? title : appLabel;
+            if (replyAction != null) {
+                String id = "reply:" + key.hashCode() + ":" + replyAction.title.toString().hashCode();
+                nextGhosts.put(id, new GhostRecord(
+                        id,
+                        key,
+                        "reply",
+                        senderLabel,
+                        !body.isEmpty() ? truncate(body, 42) : appLabel,
+                        pkg,
+                        appLabel,
+                        null,
+                        true,
+                        replyInputKey,
+                        replyAction,
+                        postedAt,
+                        now + ACTION_TTL_MS
+                ));
+            } else if (quickAction != null) {
+                String actionTitle = quickAction.title.toString();
+                String id = "act:" + key.hashCode() + ":" + actionTitle.hashCode();
+                nextGhosts.put(id, new GhostRecord(
+                        id,
+                        key,
+                        "action",
+                        actionTitle + " · " + truncate(senderLabel, 18),
+                        appLabel,
+                        pkg,
+                        appLabel,
+                        null,
+                        false,
+                        null,
+                        quickAction,
+                        postedAt,
+                        now + ACTION_TTL_MS
+                ));
+            }
+        }
+
+        // Purge dismissed keys for notifications that are no longer active
+        DISMISSED_KEYS.keySet().retainAll(liveKeys);
+
+        ACTION_GHOSTS.clear();
+        ACTION_GHOSTS.putAll(nextGhosts);
+        emitGhostUpdate();
+    }
+
+    private static String safeString(CharSequence value) {
+        return value == null ? "" : value.toString().trim();
+    }
+
+    private static String truncate(String value, int maxLen) {
+        if (value == null || value.length() <= maxLen) {
+            return value == null ? "" : value;
+        }
+        return value.substring(0, Math.max(0, maxLen - 1)) + "…";
     }
 
     @Override
     public void onListenerConnected() {
         super.onListenerConnected();
-        ACTIVE_NOTIFICATION_PACKAGES.clear();
-        StatusBarNotification[] active = getActiveNotifications();
-        if (active == null) return;
-        for (StatusBarNotification notification : active) {
-            if (notification.getPackageName() != null) {
-                ACTIVE_NOTIFICATION_PACKAGES.add(notification.getPackageName());
+        rebuildNotificationsState();
+        try {
+            mediaSessionManager = (MediaSessionManager) getSystemService(Context.MEDIA_SESSION_SERVICE);
+            if (mediaSessionManager != null) {
+                ComponentName componentName = new ComponentName(this, StillmaxNotificationListenerService.class);
+                mediaSessionManager.addOnActiveSessionsChangedListener(sessionsChangedListener, componentName, MAIN_HANDLER);
+                attachMediaListeners(mediaSessionManager.getActiveSessions(componentName));
             }
+        } catch (Exception ignored) {
         }
-        updateCounts();
+    }
+
+    @Override
+    public void onListenerDisconnected() {
+        super.onListenerDisconnected();
+        detachMediaListeners();
     }
 
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
-        if (sbn.getPackageName() != null) {
-            ACTIVE_NOTIFICATION_PACKAGES.add(sbn.getPackageName());
-        }
-        updateCounts();
+        rebuildNotificationsState();
     }
 
     @Override
     public void onNotificationRemoved(StatusBarNotification sbn) {
-        if (sbn.getPackageName() != null) {
-            ACTIVE_NOTIFICATION_PACKAGES.remove(sbn.getPackageName());
+        if (sbn != null && sbn.getKey() != null) {
+            DISMISSED_KEYS.remove(sbn.getKey());
         }
-        updateCounts();
+        rebuildNotificationsState();
     }
 }

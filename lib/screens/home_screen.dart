@@ -7,12 +7,20 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../services/app_service.dart';
+import '../services/gesture_recognizer.dart';
+import '../services/habit_engine.dart';
 import '../state/app_list_provider.dart';
+import '../state/pro_providers.dart';
 import '../theme/app_theme.dart';
+import '../widgets/action_ghost_bar.dart';
 import '../widgets/alphabet_sidebar.dart';
 import '../widgets/app_list_tile.dart';
+import '../widgets/gesture_pad_overlay.dart';
+import '../widgets/glass_card.dart';
 import '../widgets/time_header.dart';
 import 'app_drawer.dart';
+import 'black_box_password_screen.dart';
+import 'pro_studio_screen.dart';
 import 'stillmax_settings_screen.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
@@ -38,6 +46,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Timer? _scrollIdleTimer;
   bool _isAppsScrolling = false;
   bool _showAppDrawer = false;
+  bool _showGesturePad = false;
   String? _drawerInitialLetter;
   bool _isAllAppsMode = false;
   double? _swipeUpStartX;
@@ -211,6 +220,65 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       context,
       MaterialPageRoute(builder: (_) => const StillmaxSettingsScreen()),
     );
+  }
+
+  void _openProStudio() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const ProStudioScreen()),
+    );
+  }
+
+  Future<void> _openBlackBoxFromShortcut() async {
+    final isSet = await ref.read(blackBoxNotifierProvider).isPasswordSet();
+    if (!mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => BlackBoxPasswordScreen(
+          mode: isSet ? BlackBoxMode.verify : BlackBoxMode.setup,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _handleGestureMatch(GestureMatch match) async {
+    if (mounted) {
+      setState(() => _showGesturePad = false);
+    }
+    final binding = match.binding;
+    if (binding.targetKind == GestureTargetKind.app) {
+      final apps = ref.read(displayAppsProvider);
+      for (final app in apps) {
+        if (appIdentityKey(app) == binding.targetId ||
+            app.packageName == binding.targetId) {
+          if (!mounted) return;
+          await smartLaunchApp(context, ref, app);
+          return;
+        }
+      }
+      return;
+    }
+
+    switch (binding.targetId) {
+      case 'open_search':
+        _openAppDrawer();
+        break;
+      case 'toggle_focus':
+        await ref.read(proConfigProvider.notifier).cycleFocusMode();
+        break;
+      case 'open_vault':
+        await _openBlackBoxFromShortcut();
+        break;
+      case 'open_studio':
+        _openProStudio();
+        break;
+      case 'open_settings':
+        _openStillmaxSettings();
+        break;
+      default:
+        break;
+    }
   }
 
   void _goToFavorites() {
@@ -407,7 +475,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final apps = ref.watch(displayAppsProvider);
+    final pro = ref.watch(proConfigProvider).valueOrNull;
+    final focusMode = pro?.focusMode ?? FocusMode.all;
+    final distractionPkgs = pro?.distractionPackages ?? const <String>{};
+    final reducedBlur = pro?.reducedBlurMode ?? false;
+    final showAurora = pro?.ambientAuroraEnabled ?? true;
+    final showGestureOrb = pro?.gestureOrbEnabled ?? true;
+    final accent = ref.watch(accentPaletteProvider);
+
+    final rawApps = ref.watch(displayAppsProvider);
+    final apps = HabitEngine.applyFocusFilter(
+      rawApps,
+      focusMode,
+      distractionPkgs,
+    );
     final starredPackages = ref.watch(starredAppsProvider);
     final wallpaper = ref.watch(wallpaperBytesProvider).valueOrNull;
     final hasValidWallpaper =
@@ -482,9 +563,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         : const <AppInfo>[];
 
     return PopScope(
-      canPop: !_showAppDrawer,
+      canPop: !_showAppDrawer && !_showGesturePad,
       onPopInvokedWithResult: (didPop, result) {
-        if (!didPop && _showAppDrawer) {
+        if (!didPop && _showGesturePad) {
+          setState(() => _showGesturePad = false);
+        } else if (!didPop && _showAppDrawer) {
           _closeAppDrawer();
         }
       },
@@ -500,15 +583,41 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       return Container(color: const Color(0xFF090909));
                     },
                   )
-                : Container(color: const Color(0xFF090909)),
+                : LiquidAuroraBackground(
+                    primary: accent.primary,
+                    secondary: accent.secondary,
+                    opacity: showAurora ? 1.0 : 0.0,
+                  ),
           ),
-          Positioned.fill(child: Container(color: const Color(0x66000000))),
+          if (hasValidWallpaper && showAurora)
+            Positioned.fill(
+              child: LiquidAuroraBackground(
+                primary: accent.primary,
+                secondary: accent.secondary,
+                opacity: 0.28,
+              ),
+            ),
           Positioned.fill(
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-              child: const SizedBox.expand(),
+            child: Container(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.black.withValues(alpha: accent.topScrimAlpha),
+                    Colors.black.withValues(alpha: 0.44),
+                  ],
+                ),
+              ),
             ),
           ),
+          if (!reducedBlur)
+            Positioned.fill(
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+                child: const SizedBox.expand(),
+              ),
+            ),
           Scaffold(
             backgroundColor: Colors.transparent,
             body: GestureDetector(
@@ -521,6 +630,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     padding: EdgeInsets.only(top: clockSpacing),
                     child: const TimeHeader(),
                   ),
+                  const ActionGhostBar(),
 
                   // ZONE 2 — Favorites list (static, no scroll)
                   Expanded(
@@ -820,7 +930,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         Positioned(
                           right: 0,
                           top: sidebarSpacing,
-                          bottom: navBarHeight + 80,
+                          bottom: navBarHeight + 88,
                           child: AlphabetSidebar(
                             letters: sidebarLetters,
                             availableLetters: availableSidebarLetters,
@@ -839,6 +949,146 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                             edgeActivationSlop: _homeSidebarEdgeActivationSlop,
                           ),
                         ),
+
+                        // Liquid Glass Quick Dock: Command Palette · Focus Mode · Gesture Orb · Pro Studio
+                        if (!layoutAdjustMode)
+                          Positioned(
+                            left: 16,
+                            right: 16,
+                            bottom: navBarHeight + 16,
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: GlassCard(
+                                    borderRadius: BorderRadius.circular(
+                                      AppRadius.full,
+                                    ),
+                                    blurIntensity: 18,
+                                    reducedBlur: reducedBlur,
+                                    accentTint: accent.primary,
+                                    backgroundColor: Colors.black.withValues(
+                                      alpha: 0.42,
+                                    ),
+                                    borderColor: Colors.white.withValues(
+                                      alpha: 0.14,
+                                    ),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                      vertical: 12,
+                                    ),
+                                    onTap: () => _openAppDrawer(),
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          Icons.search_rounded,
+                                          size: 18,
+                                          color: accent.secondary,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            focusMode == FocusMode.all
+                                                ? 'Search · calc · >cmd'
+                                                : '${focusMode.label} active',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              color: Colors.white.withValues(
+                                                alpha: 0.72,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                GlassCard(
+                                  borderRadius: BorderRadius.circular(
+                                    AppRadius.full,
+                                  ),
+                                  blurIntensity: 18,
+                                  reducedBlur: reducedBlur,
+                                  accentTint: focusMode == FocusMode.all
+                                      ? accent.primary
+                                      : accent.secondary,
+                                  backgroundColor: focusMode == FocusMode.all
+                                      ? Colors.black.withValues(alpha: 0.42)
+                                      : accent.secondary.withValues(alpha: 0.22),
+                                  borderColor: focusMode == FocusMode.all
+                                      ? Colors.white.withValues(alpha: 0.14)
+                                      : accent.secondary.withValues(alpha: 0.5),
+                                  padding: const EdgeInsets.all(12),
+                                  onTap: () => unawaited(
+                                    ref
+                                        .read(proConfigProvider.notifier)
+                                        .cycleFocusMode(),
+                                  ),
+                                  child: Icon(
+                                    focusMode == FocusMode.night
+                                        ? Icons.bedtime_rounded
+                                        : (focusMode == FocusMode.deepWork
+                                              ? Icons.spa_rounded
+                                              : Icons.filter_tilt_shift_rounded),
+                                    size: 20,
+                                    color: focusMode == FocusMode.all
+                                        ? Colors.white70
+                                        : accent.secondary,
+                                  ),
+                                ),
+                                if (showGestureOrb) ...[
+                                  const SizedBox(width: 8),
+                                  GlassCard(
+                                    borderRadius: BorderRadius.circular(
+                                      AppRadius.full,
+                                    ),
+                                    blurIntensity: 18,
+                                    reducedBlur: reducedBlur,
+                                    accentTint: accent.secondary,
+                                    backgroundColor: Colors.black.withValues(
+                                      alpha: 0.42,
+                                    ),
+                                    borderColor: accent.secondary.withValues(
+                                      alpha: 0.35,
+                                    ),
+                                    padding: const EdgeInsets.all(12),
+                                    onTap: () => setState(
+                                      () => _showGesturePad = true,
+                                    ),
+                                    child: Icon(
+                                      Icons.gesture_rounded,
+                                      size: 20,
+                                      color: accent.secondary,
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(width: 8),
+                                GlassCard(
+                                  borderRadius: BorderRadius.circular(
+                                    AppRadius.full,
+                                  ),
+                                  blurIntensity: 18,
+                                  reducedBlur: reducedBlur,
+                                  accentTint: accent.primary,
+                                  backgroundColor: Colors.black.withValues(
+                                    alpha: 0.42,
+                                  ),
+                                  borderColor: Colors.white.withValues(
+                                    alpha: 0.14,
+                                  ),
+                                  padding: const EdgeInsets.all(12),
+                                  onTap: _openProStudio,
+                                  child: Icon(
+                                    Icons.auto_awesome_rounded,
+                                    size: 20,
+                                    color: accent.primary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
 
                         // Layout adjustment mode overlay with fade transition
                         if (layoutAdjustMode)
@@ -920,6 +1170,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   )
                 : const SizedBox.shrink(key: ValueKey('empty')),
           ),
+          if (_showGesturePad)
+            Positioned.fill(
+              child: GesturePadOverlay(
+                bindings:
+                    pro?.gestureBindings ??
+                    DollarOneRecognizer.defaultBindings(),
+                accentColor: accent.secondary,
+                onMatched: (m) => unawaited(_handleGestureMatch(m)),
+                onClose: () => setState(() => _showGesturePad = false),
+              ),
+            ),
         ],
       ),
     );

@@ -4,10 +4,11 @@ on:
   push:
     branches:
       - main
+      - pro-features
   pull_request:
 
 jobs:
-  build:
+  verify:
     runs-on: ubuntu-latest
 
     steps:
@@ -28,6 +29,11 @@ jobs:
       - name: Flutter pub get
         run: flutter pub get
 
-      - name: Flutter analyze
+      - name: Static analysis
         run: flutter analyze
 
+      - name: Unit & widget tests
+        run: flutter test
+
+      - name: Build Android debug APK
+        run: flutter build apk --debug

@@ -102,6 +102,12 @@ final weatherInfoProvider = StreamProvider.autoDispose<WeatherInfo?>((
 
 Future<WeatherInfo?> _fetchWeatherInfo(AppService appService) async {
   final location = await appService.getDeviceLocation();
+  // Prefer reliable Open-Meteo API when coordinates are available; fall back to wttr.in.
+  if (location != null) {
+    final openMeteo = await _fetchOpenMeteoWeather(appService, location);
+    if (openMeteo != null) return openMeteo;
+  }
+
   final payload = await _fetchWttrPayload(location);
   if (payload == null) {
     return null;
@@ -140,6 +146,55 @@ Future<WeatherInfo?> _fetchWeatherInfo(AppService appService) async {
     conditionCode: conditionCode,
     lastFetched: DateTime.now(),
   );
+}
+
+Future<WeatherInfo?> _fetchOpenMeteoWeather(
+  AppService appService,
+  LatLng location,
+) async {
+  try {
+    final uri = Uri.https('api.open-meteo.com', '/v1/forecast', {
+      'latitude': location.latitude.toStringAsFixed(4),
+      'longitude': location.longitude.toStringAsFixed(4),
+      'current': 'temperature_2m,weather_code',
+      'timezone': 'auto',
+    });
+    final response = await http.get(uri).timeout(const Duration(seconds: 10));
+    if (response.statusCode < 200 || response.statusCode >= 300) return null;
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic>) return null;
+    final current = decoded['current'];
+    if (current is! Map<String, dynamic>) return null;
+    final temp = (current['temperature_2m'] as num?)?.toDouble();
+    final wmo = (current['weather_code'] as num?)?.toInt() ?? 0;
+    if (temp == null) return null;
+
+    final (condition, wttrCode) = _mapWmoCode(wmo);
+    final city = await _getCityName(appService, location, const {});
+    return WeatherInfo(
+      city: city,
+      cityName: city,
+      temperatureC: temp,
+      condition: condition,
+      conditionCode: wttrCode,
+      lastFetched: DateTime.now(),
+    );
+  } catch (_) {
+    return null;
+  }
+}
+
+(String, String) _mapWmoCode(int code) {
+  if (code == 0) return ('Clear', '113');
+  if (code == 1 || code == 2) return ('Partly Cloudy', '116');
+  if (code == 3) return ('Cloudy', '122');
+  if (code == 45 || code == 48) return ('Fog', '248');
+  if (code >= 51 && code <= 67) return ('Rain', '296');
+  if (code >= 71 && code <= 77) return ('Snow', '326');
+  if (code >= 80 && code <= 82) return ('Showers', '353');
+  if (code >= 85 && code <= 86) return ('Snow Showers', '368');
+  if (code >= 95) return ('Thunderstorm', '200');
+  return ('Clear', '113');
 }
 
 Future<String> _getCityName(

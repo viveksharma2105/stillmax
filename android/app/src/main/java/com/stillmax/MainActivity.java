@@ -2,12 +2,18 @@ package com.stillmax;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
+import android.app.AppOpsManager;
 import android.app.WallpaperManager;
+import android.app.usage.UsageEvents;
+import android.app.usage.UsageStatsManager;
 import android.appwidget.AppWidgetHost;
 import android.appwidget.AppWidgetHostView;
 import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProviderInfo;
 import android.bluetooth.BluetoothAdapter;
+import android.content.ClipData;
+import android.content.ClipDescription;
+import android.content.ClipboardManager;
 import android.content.ComponentName;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -18,12 +24,16 @@ import android.content.pm.LauncherActivityInfo;
 import android.content.pm.LauncherApps;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.content.pm.ShortcutInfo;
 import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
+import android.hardware.biometrics.BiometricManager;
+import android.hardware.biometrics.BiometricPrompt;
 import android.hardware.camera2.CameraAccessException;
 import android.hardware.camera2.CameraManager;
 import android.location.Address;
@@ -34,7 +44,10 @@ import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.BatteryManager;
 import android.os.Build;
+import android.os.CancellationSignal;
+import android.os.Handler;
 import android.os.Looper;
+import android.os.PersistableBundle;
 import android.os.Process;
 import android.os.UserHandle;
 import android.os.UserManager;
@@ -42,6 +55,7 @@ import android.provider.Settings;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
+import android.view.WindowManager;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
@@ -93,6 +107,7 @@ public class MainActivity extends FlutterActivity {
 
     private EventChannel.EventSink appEventsSink;
     private EventChannel.EventSink homeEventSink;
+    private EventChannel.EventSink ghostEventSink;
     private BroadcastReceiver packageBroadcastReceiver;
     private AppWidgetHost appWidgetHost;
     private AppWidgetManager appWidgetManager;
@@ -103,6 +118,9 @@ public class MainActivity extends FlutterActivity {
     private AppWidgetProviderInfo pendingProviderInfo;
     private boolean widgetViewFactoryRegistered = false;
     private final ExecutorService wallpaperExecutor = Executors.newSingleThreadExecutor();
+    private final ExecutorService appExecutor = Executors.newSingleThreadExecutor();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private Runnable pendingClipboardClear;
 
     @Override
     public void configureFlutterEngine(@NonNull FlutterEngine flutterEngine) {
@@ -131,6 +149,25 @@ public class MainActivity extends FlutterActivity {
                     @Override
                     public void onCancel(Object arguments) {
                         homeEventSink = null;
+                    }
+                });
+
+        new EventChannel(flutterEngine.getDartExecutor().getBinaryMessenger(), "com.stillmax/ghost_events")
+                .setStreamHandler(new EventChannel.StreamHandler() {
+                    @Override
+                    public void onListen(Object arguments, EventChannel.EventSink events) {
+                        ghostEventSink = events;
+                        StillmaxNotificationListenerService.setGhostEventListener(() -> {
+                            if (ghostEventSink != null) {
+                                ghostEventSink.success("update");
+                            }
+                        });
+                    }
+
+                    @Override
+                    public void onCancel(Object arguments) {
+                        ghostEventSink = null;
+                        StillmaxNotificationListenerService.setGhostEventListener(null);
                     }
                 });
 
@@ -260,6 +297,63 @@ public class MainActivity extends FlutterActivity {
                             break;
                         case "isNotificationListenerEnabled":
                             result.success(isNotificationListenerEnabled());
+                            break;
+                        case "getActionGhosts":
+                            result.success(StillmaxNotificationListenerService.getActionGhostsSnapshot());
+                            break;
+                        case "triggerActionGhost":
+                            result.success(StillmaxNotificationListenerService.triggerActionGhost(
+                                    this,
+                                    call.argument("id"),
+                                    call.argument("replyText")
+                            ));
+                            break;
+                        case "dismissActionGhost":
+                            result.success(StillmaxNotificationListenerService.dismissActionGhost(
+                                    call.argument("id")
+                            ));
+                            break;
+                        case "copySensitiveText":
+                            copySensitiveText(
+                                    call.argument("text"),
+                                    call.argument("label"),
+                                    call.argument("autoClearSeconds"),
+                                    result
+                            );
+                            break;
+                        case "setSecureWindow":
+                            setSecureWindow(Boolean.TRUE.equals(call.argument("enabled")), result);
+                            break;
+                        case "canUseBiometrics":
+                            result.success(canUseBiometrics());
+                            break;
+                        case "authenticateBiometric":
+                            authenticateBiometric(
+                                    call.argument("title"),
+                                    call.argument("subtitle"),
+                                    result
+                            );
+                            break;
+                        case "getWallpaperPalette":
+                            getWallpaperPalette(result);
+                            break;
+                        case "getAppShortcuts":
+                            getAppShortcuts(call.arguments, result);
+                            break;
+                        case "launchAppShortcut":
+                            launchAppShortcut(call.arguments, result);
+                            break;
+                        case "hasUsageStatsAccess":
+                            result.success(hasUsageStatsAccess());
+                            break;
+                        case "openUsageStatsSettings":
+                            openUsageStatsSettings(result);
+                            break;
+                        case "getUsageEvents":
+                            getUsageEvents(call.argument("sinceMs"), result);
+                            break;
+                        case "openSystemUrl":
+                            openSystemUrl(call.argument("url"), result);
                             break;
                         default:
                             result.notImplemented();
@@ -392,7 +486,13 @@ public class MainActivity extends FlutterActivity {
             appWidgetHost.stopListening();
         }
         clearPendingBind("cancelled");
+        if (pendingClipboardClear != null) {
+            mainHandler.removeCallbacks(pendingClipboardClear);
+            pendingClipboardClear = null;
+        }
+        StillmaxNotificationListenerService.setGhostEventListener(null);
         wallpaperExecutor.shutdown();
+        appExecutor.shutdown();
     }
 
     @Override
@@ -901,98 +1001,129 @@ public class MainActivity extends FlutterActivity {
     }
 
     private void getInstalledApps(MethodChannel.Result result) {
+        if (appExecutor.isShutdown() || appExecutor.isTerminated()) {
+            result.success(new ArrayList<>());
+            return;
+        }
+
+        final Context appContext = getApplicationContext();
         try {
-            List<Map<String, Object>> appList = new ArrayList<>();
+            appExecutor.execute(() -> {
+                try {
+                    List<Map<String, Object>> appList = new ArrayList<>();
 
-            LauncherApps launcherApps = (LauncherApps) getSystemService(Context.LAUNCHER_APPS_SERVICE);
-            if (launcherApps != null) {
-                List<UserHandle> profiles = launcherApps.getProfiles();
-                if (profiles == null || profiles.isEmpty()) {
-                    profiles = new ArrayList<>();
-                    profiles.add(Process.myUserHandle());
-                }
+                    LauncherApps launcherApps = (LauncherApps) appContext.getSystemService(Context.LAUNCHER_APPS_SERVICE);
+                    if (launcherApps != null) {
+                        List<UserHandle> profiles = launcherApps.getProfiles();
+                        if (profiles == null || profiles.isEmpty()) {
+                            profiles = new ArrayList<>();
+                            profiles.add(Process.myUserHandle());
+                        }
 
-                for (UserHandle profile : profiles) {
-                    List<LauncherActivityInfo> activities = launcherApps.getActivityList(null, profile);
-                    for (LauncherActivityInfo info : activities) {
-                        ComponentName componentName = info.getComponentName();
-                        String packageName = componentName != null ? componentName.getPackageName() : null;
-                        String className = componentName != null ? componentName.getClassName() : null;
+                        for (UserHandle profile : profiles) {
+                            List<LauncherActivityInfo> activities = launcherApps.getActivityList(null, profile);
+                            for (LauncherActivityInfo info : activities) {
+                                ComponentName componentName = info.getComponentName();
+                                String packageName = componentName != null ? componentName.getPackageName() : null;
+                                String className = componentName != null ? componentName.getClassName() : null;
+                                if (packageName == null || packageName.trim().isEmpty()) {
+                                    continue;
+                                }
+
+                                long userSerial = getUserSerial(info.getUser());
+                                long userUid = -1L;
+                                ApplicationInfo applicationInfo = info.getApplicationInfo();
+                                if (applicationInfo != null) {
+                                    userUid = applicationInfo.uid;
+                                }
+                                String appName = info.getLabel() != null ? info.getLabel().toString() : packageName;
+                                String instanceId = buildInstanceId(packageName, className, userSerial, userUid);
+
+                                Drawable icon = info.getBadgedIcon(0);
+                                byte[] iconBytes = drawableToIconBytes(icon);
+
+                                Map<String, Object> appData = new HashMap<>();
+                                appData.put("instanceId", instanceId);
+                                appData.put("packageName", packageName);
+                                appData.put("className", className != null ? className : "");
+                                appData.put("userSerial", userSerial);
+                                appData.put("userUid", userUid);
+                                appData.put("name", appName);
+                                appData.put("appName", appName);
+                                appData.put("icon", iconBytes);
+                                appList.add(appData);
+                            }
+                        }
+
+                        runOnUiThread(() -> result.success(appList));
+                        return;
+                    }
+
+                    // Fallback for devices where LauncherApps is unavailable.
+                    PackageManager pm = appContext.getPackageManager();
+                    Intent mainIntent = new Intent(Intent.ACTION_MAIN, null);
+                    mainIntent.addCategory(Intent.CATEGORY_LAUNCHER);
+                    List<ResolveInfo> resolveInfos = pm.queryIntentActivities(mainIntent, 0);
+                    long currentSerial = getUserSerial(Process.myUserHandle());
+                    for (ResolveInfo resolveInfo : resolveInfos) {
+                        if (resolveInfo.activityInfo == null || resolveInfo.activityInfo.applicationInfo == null) {
+                            continue;
+                        }
+                        ApplicationInfo appInfo = resolveInfo.activityInfo.applicationInfo;
+                        String packageName = appInfo.packageName;
+                        String className = resolveInfo.activityInfo != null ? resolveInfo.activityInfo.name : "";
+                        long userUid = appInfo.uid;
                         if (packageName == null || packageName.trim().isEmpty()) {
                             continue;
                         }
 
-                        long userSerial = getUserSerial(info.getUser());
-                        long userUid = -1L;
-                        ApplicationInfo applicationInfo = info.getApplicationInfo();
-                        if (applicationInfo != null) {
-                            userUid = applicationInfo.uid;
+                        String appName = resolveInfo.loadLabel(pm).toString();
+                        if (appName == null || appName.trim().isEmpty()) {
+                            appName = appInfo.loadLabel(pm).toString();
                         }
-                        String appName = info.getLabel() != null ? info.getLabel().toString() : packageName;
-                        String instanceId = buildInstanceId(packageName, className, userSerial, userUid);
 
-                        Drawable icon = info.getBadgedIcon(0);
-                        byte[] iconBytes = drawableToByteArray(icon);
+                        Drawable icon = resolveInfo.loadIcon(pm);
+                        byte[] iconBytes = drawableToIconBytes(icon);
 
                         Map<String, Object> appData = new HashMap<>();
-                        appData.put("instanceId", instanceId);
+                        appData.put("instanceId", buildInstanceId(packageName, className, currentSerial, userUid));
                         appData.put("packageName", packageName);
-                        appData.put("className", className != null ? className : "");
-                        appData.put("userSerial", userSerial);
+                        appData.put("className", className);
+                        appData.put("userSerial", currentSerial);
                         appData.put("userUid", userUid);
                         appData.put("name", appName);
                         appData.put("appName", appName);
                         appData.put("icon", iconBytes);
                         appList.add(appData);
                     }
+
+                    runOnUiThread(() -> result.success(appList));
+                } catch (Exception e) {
+                    runOnUiThread(() -> result.error("FETCH_ERROR", "Failed to fetch installed apps: " + e.getMessage(), null));
                 }
-
-                result.success(appList);
-                return;
-            }
-
-            // Fallback for devices where LauncherApps is unavailable.
-            PackageManager pm = getPackageManager();
-            Intent mainIntent = new Intent(Intent.ACTION_MAIN, null);
-            mainIntent.addCategory(Intent.CATEGORY_LAUNCHER);
-            List<ResolveInfo> resolveInfos = pm.queryIntentActivities(mainIntent, 0);
-            long currentSerial = getUserSerial(Process.myUserHandle());
-            for (ResolveInfo resolveInfo : resolveInfos) {
-                if (resolveInfo.activityInfo == null || resolveInfo.activityInfo.applicationInfo == null) {
-                    continue;
-                }
-                ApplicationInfo appInfo = resolveInfo.activityInfo.applicationInfo;
-                String packageName = appInfo.packageName;
-                String className = resolveInfo.activityInfo != null ? resolveInfo.activityInfo.name : "";
-                long userUid = appInfo.uid;
-                if (packageName == null || packageName.trim().isEmpty()) {
-                    continue;
-                }
-
-                String appName = resolveInfo.loadLabel(pm).toString();
-                if (appName == null || appName.trim().isEmpty()) {
-                    appName = appInfo.loadLabel(pm).toString();
-                }
-
-                Drawable icon = resolveInfo.loadIcon(pm);
-                byte[] iconBytes = drawableToByteArray(icon);
-
-                Map<String, Object> appData = new HashMap<>();
-                appData.put("instanceId", buildInstanceId(packageName, className, currentSerial, userUid));
-                appData.put("packageName", packageName);
-                appData.put("className", className);
-                appData.put("userSerial", currentSerial);
-                appData.put("userUid", userUid);
-                appData.put("name", appName);
-                appData.put("appName", appName);
-                appData.put("icon", iconBytes);
-                appList.add(appData);
-            }
-
-            result.success(appList);
-        } catch (Exception e) {
-            result.error("FETCH_ERROR", "Failed to fetch installed apps: " + e.getMessage(), null);
+            });
+        } catch (RejectedExecutionException ignored) {
+            result.success(new ArrayList<>());
         }
+    }
+
+    private byte[] drawableToIconBytes(Drawable drawable) {
+        if (drawable == null) {
+            return new byte[0];
+        }
+        Bitmap raw = drawableToBitmap(drawable);
+        int maxDim = 128;
+        Bitmap scaled = raw;
+        if (raw.getWidth() > maxDim || raw.getHeight() > maxDim) {
+            scaled = Bitmap.createScaledBitmap(raw, maxDim, maxDim, true);
+        }
+        ByteArrayOutputStream stream = new ByteArrayOutputStream();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            scaled.compress(Bitmap.CompressFormat.WEBP_LOSSY, 85, stream);
+        } else {
+            scaled.compress(Bitmap.CompressFormat.WEBP, 85, stream);
+        }
+        return stream.toByteArray();
     }
 
     private void launchApp(Object arguments, MethodChannel.Result result) {
@@ -1467,6 +1598,427 @@ public class MainActivity extends FlutterActivity {
         ByteArrayOutputStream stream = new ByteArrayOutputStream();
         bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream);
         return stream.toByteArray();
+    }
+
+    private void copySensitiveText(String text, String label, Integer autoClearSeconds, MethodChannel.Result result) {
+        if (text == null || text.isEmpty()) {
+            result.success(false);
+            return;
+        }
+        try {
+            ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (clipboard == null) {
+                result.success(false);
+                return;
+            }
+            ClipData clip = ClipData.newPlainText(label != null ? label : "OTP", text);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                PersistableBundle extras = new PersistableBundle();
+                extras.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true);
+                clip.getDescription().setExtras(extras);
+            }
+            clipboard.setPrimaryClip(clip);
+
+            if (pendingClipboardClear != null) {
+                mainHandler.removeCallbacks(pendingClipboardClear);
+            }
+            int clearSec = autoClearSeconds != null && autoClearSeconds > 0 ? autoClearSeconds : 60;
+            final String copiedValue = text;
+            pendingClipboardClear = () -> {
+                try {
+                    ClipData current = clipboard.getPrimaryClip();
+                    if (current != null && current.getItemCount() > 0) {
+                        CharSequence currentText = current.getItemAt(0).getText();
+                        if (currentText != null && copiedValue.contentEquals(currentText)) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                                clipboard.clearPrimaryClip();
+                            } else {
+                                clipboard.setPrimaryClip(ClipData.newPlainText("", ""));
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+            };
+            mainHandler.postDelayed(pendingClipboardClear, clearSec * 1000L);
+            result.success(true);
+        } catch (Exception e) {
+            result.success(false);
+        }
+    }
+
+    private void setSecureWindow(boolean enabled, MethodChannel.Result result) {
+        runOnUiThread(() -> {
+            try {
+                if (enabled) {
+                    getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                } else {
+                    getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                }
+                result.success(true);
+            } catch (Exception e) {
+                result.success(false);
+            }
+        });
+    }
+
+    private boolean canUseBiometrics() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return false;
+        }
+        try {
+            BiometricManager manager = getSystemService(BiometricManager.class);
+            if (manager == null) {
+                return false;
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                int authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG
+                        | BiometricManager.Authenticators.BIOMETRIC_WEAK;
+                return manager.canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS;
+            }
+            return manager.canAuthenticate() == BiometricManager.BIOMETRIC_SUCCESS;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private void authenticateBiometric(String title, String subtitle, MethodChannel.Result result) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || !canUseBiometrics()) {
+            result.success(false);
+            return;
+        }
+        runOnUiThread(() -> {
+            try {
+                CancellationSignal signal = new CancellationSignal();
+                final boolean[] replied = {false};
+                BiometricPrompt.Builder builder = new BiometricPrompt.Builder(this)
+                        .setTitle(title != null && !title.isEmpty() ? title : "Unlock Black Box")
+                        .setSubtitle(subtitle != null && !subtitle.isEmpty() ? subtitle : "Verify your identity")
+                        .setNegativeButton("Use PIN", getMainExecutor(), (dialog, which) -> {
+                            if (!replied[0]) {
+                                replied[0] = true;
+                                result.success(false);
+                            }
+                        });
+                builder.build().authenticate(
+                        signal,
+                        getMainExecutor(),
+                        new BiometricPrompt.AuthenticationCallback() {
+                            @Override
+                            public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult authResult) {
+                                if (!replied[0]) {
+                                    replied[0] = true;
+                                    result.success(true);
+                                }
+                            }
+
+                            @Override
+                            public void onAuthenticationError(int errorCode, CharSequence errString) {
+                                if (!replied[0]) {
+                                    replied[0] = true;
+                                    result.success(false);
+                                }
+                            }
+                        }
+                );
+            } catch (Exception e) {
+                result.success(false);
+            }
+        });
+    }
+
+    private void getWallpaperPalette(MethodChannel.Result result) {
+        if (wallpaperExecutor.isShutdown() || wallpaperExecutor.isTerminated()) {
+            result.success(null);
+            return;
+        }
+        final Context appContext = getApplicationContext();
+        try {
+            wallpaperExecutor.execute(() -> {
+                try {
+                    WallpaperManager wm = WallpaperManager.getInstance(appContext);
+                    Drawable drawable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
+                            ? wm.getDrawable(WallpaperManager.FLAG_SYSTEM)
+                            : wm.getDrawable();
+                    if (drawable == null) {
+                        runOnUiThread(() -> result.success(null));
+                        return;
+                    }
+                    Bitmap raw = drawableToBitmap(drawable);
+                    Bitmap working = raw;
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && working.getConfig() == Bitmap.Config.HARDWARE) {
+                        Bitmap copy = working.copy(Bitmap.Config.ARGB_8888, false);
+                        if (copy != null) {
+                            working = copy;
+                        }
+                    }
+                    int sampleSize = 48;
+                    Bitmap small = Bitmap.createScaledBitmap(working, sampleSize, sampleSize, true);
+
+                    double[] hueWeights = new double[12];
+                    double[] hueSatSum = new double[12];
+                    float[] hsv = new float[3];
+                    double topLumaSum = 0.0;
+                    int topCount = 0;
+                    double bottomLumaSum = 0.0;
+                    int bottomCount = 0;
+                    double topEdgeSum = 0.0;
+                    int topEdgeCount = 0;
+                    double[][] luma = new double[sampleSize][sampleSize];
+
+                    for (int y = 0; y < sampleSize; y++) {
+                        for (int x = 0; x < sampleSize; x++) {
+                            int c = small.getPixel(x, y);
+                            int r = Color.red(c);
+                            int g = Color.green(c);
+                            int b = Color.blue(c);
+                            double yLuma = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0;
+                            luma[y][x] = yLuma;
+
+                            if (y < sampleSize / 3) {
+                                topLumaSum += yLuma;
+                                topCount++;
+                            } else if (y > (sampleSize * 2) / 3) {
+                                bottomLumaSum += yLuma;
+                                bottomCount++;
+                            }
+
+                            Color.colorToHSV(c, hsv);
+                            float sat = hsv[1];
+                            float val = hsv[2];
+                            if (sat > 0.18f && val > 0.18f) {
+                                int bin = Math.min(11, Math.max(0, (int) (hsv[0] / 30f)));
+                                double w = sat * (0.4 + 0.6 * val);
+                                hueWeights[bin] += w;
+                                hueSatSum[bin] += sat * w;
+                            }
+                        }
+                    }
+
+                    for (int y = 1; y < sampleSize / 3; y++) {
+                        for (int x = 1; x < sampleSize - 1; x++) {
+                            double gx = Math.abs(luma[y][x + 1] - luma[y][x - 1]);
+                            double gy = Math.abs(luma[y + 1][x] - luma[y - 1][x]);
+                            topEdgeSum += Math.min(1.0, gx + gy);
+                            topEdgeCount++;
+                        }
+                    }
+
+                    int bestBin = -1;
+                    double bestW = 0.0;
+                    for (int i = 0; i < 12; i++) {
+                        if (hueWeights[i] > bestW) {
+                            bestW = hueWeights[i];
+                            bestBin = i;
+                        }
+                    }
+
+                    int primary = Color.parseColor("#D2BBFF");
+                    int secondary = Color.parseColor("#5DE6FF");
+                    if (bestBin >= 0 && bestW > 0.5) {
+                        float hue = bestBin * 30f + 15f;
+                        float avgSat = (float) Math.min(0.62, Math.max(0.32, hueSatSum[bestBin] / bestW));
+                        primary = Color.HSVToColor(new float[]{hue, avgSat, 0.96f});
+                        float compHue = (hue + 52f) % 360f;
+                        secondary = Color.HSVToColor(new float[]{compHue, Math.min(0.72f, avgSat + 0.12f), 0.98f});
+                    }
+
+                    double topLuminance = topCount > 0 ? topLumaSum / topCount : 0.2;
+                    double bottomLuminance = bottomCount > 0 ? bottomLumaSum / bottomCount : 0.2;
+                    double topEdgeEnergy = topEdgeCount > 0 ? topEdgeSum / topEdgeCount : 0.0;
+
+                    Map<String, Object> out = new HashMap<>();
+                    out.put("primaryColor", primary);
+                    out.put("secondaryColor", secondary);
+                    out.put("topLuminance", topLuminance);
+                    out.put("bottomLuminance", bottomLuminance);
+                    out.put("isBusyTop", topEdgeEnergy > 0.16);
+                    out.put("topEdgeEnergy", topEdgeEnergy);
+                    runOnUiThread(() -> result.success(out));
+                } catch (Throwable ignored) {
+                    runOnUiThread(() -> result.success(null));
+                }
+            });
+        } catch (RejectedExecutionException ignored) {
+            result.success(null);
+        }
+    }
+
+    private void getAppShortcuts(Object arguments, MethodChannel.Result result) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) {
+            result.success(new ArrayList<>());
+            return;
+        }
+        try {
+            AppTarget target = parseAppTarget(arguments);
+            if (target.packageName == null || target.packageName.trim().isEmpty()) {
+                result.success(new ArrayList<>());
+                return;
+            }
+            LauncherApps launcherApps = (LauncherApps) getSystemService(Context.LAUNCHER_APPS_SERVICE);
+            if (launcherApps == null || !launcherApps.hasShortcutHostPermission()) {
+                result.success(new ArrayList<>());
+                return;
+            }
+            UserHandle userHandle = resolveUserHandle(target.userSerial, target.userUid);
+            if (userHandle == null) {
+                userHandle = Process.myUserHandle();
+            }
+            LauncherApps.ShortcutQuery query = new LauncherApps.ShortcutQuery();
+            query.setPackage(target.packageName);
+            query.setQueryFlags(
+                    LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC
+                            | LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST
+                            | LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED
+            );
+            List<ShortcutInfo> shortcuts = launcherApps.getShortcuts(query, userHandle);
+            List<Map<String, Object>> out = new ArrayList<>();
+            if (shortcuts != null) {
+                int max = Math.min(shortcuts.size(), 6);
+                for (int i = 0; i < max; i++) {
+                    ShortcutInfo info = shortcuts.get(i);
+                    if (info == null || !info.isEnabled()) {
+                        continue;
+                    }
+                    Map<String, Object> item = new HashMap<>();
+                    item.put("id", info.getId());
+                    CharSequence shortLabel = info.getShortLabel();
+                    CharSequence longLabel = info.getLongLabel();
+                    String label = shortLabel != null
+                            ? shortLabel.toString()
+                            : (longLabel != null ? longLabel.toString() : info.getId());
+                    item.put("label", label);
+                    item.put("packageName", target.packageName);
+                    item.put("userSerial", target.userSerial != null ? target.userSerial : 0L);
+                    item.put("userUid", target.userUid != null ? target.userUid : -1L);
+                    out.add(item);
+                }
+            }
+            result.success(out);
+        } catch (SecurityException ignored) {
+            result.success(new ArrayList<>());
+        } catch (Exception e) {
+            result.success(new ArrayList<>());
+        }
+    }
+
+    private void launchAppShortcut(Object arguments, MethodChannel.Result result) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1 || !(arguments instanceof Map)) {
+            result.success(false);
+            return;
+        }
+        try {
+            @SuppressWarnings("unchecked")
+            Map<Object, Object> map = (Map<Object, Object>) arguments;
+            String packageName = map.get("packageName") != null ? map.get("packageName").toString() : "";
+            String shortcutId = map.get("id") != null ? map.get("id").toString() : "";
+            Long userSerial = longValue(map.get("userSerial"));
+            Long userUid = longValue(map.get("userUid"));
+            if (packageName.isEmpty() || shortcutId.isEmpty()) {
+                result.success(false);
+                return;
+            }
+            LauncherApps launcherApps = (LauncherApps) getSystemService(Context.LAUNCHER_APPS_SERVICE);
+            if (launcherApps == null || !launcherApps.hasShortcutHostPermission()) {
+                result.success(false);
+                return;
+            }
+            UserHandle userHandle = resolveUserHandle(userSerial, userUid);
+            if (userHandle == null) {
+                userHandle = Process.myUserHandle();
+            }
+            launcherApps.startShortcut(packageName, shortcutId, null, null, userHandle);
+            result.success(true);
+        } catch (Exception e) {
+            result.success(false);
+        }
+    }
+
+    private boolean hasUsageStatsAccess() {
+        try {
+            AppOpsManager appOps = (AppOpsManager) getSystemService(Context.APP_OPS_SERVICE);
+            if (appOps == null) {
+                return false;
+            }
+            int mode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                    ? appOps.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), getPackageName())
+                    : appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), getPackageName());
+            return mode == AppOpsManager.MODE_ALLOWED;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private void openUsageStatsSettings(MethodChannel.Result result) {
+        try {
+            Intent intent = new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+            result.success(true);
+        } catch (Exception e) {
+            result.success(false);
+        }
+    }
+
+    private void getUsageEvents(Number sinceMs, MethodChannel.Result result) {
+        if (!hasUsageStatsAccess()) {
+            result.success(new ArrayList<>());
+            return;
+        }
+        final Context appContext = getApplicationContext();
+        final long start = sinceMs != null ? sinceMs.longValue() : (System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000L);
+        final long end = System.currentTimeMillis();
+        if (appExecutor.isShutdown() || appExecutor.isTerminated()) {
+            result.success(new ArrayList<>());
+            return;
+        }
+        try {
+            appExecutor.execute(() -> {
+                List<Map<String, Object>> out = new ArrayList<>();
+                try {
+                    UsageStatsManager usm = (UsageStatsManager) appContext.getSystemService(Context.USAGE_STATS_SERVICE);
+                    if (usm != null) {
+                        UsageEvents events = usm.queryEvents(start, end);
+                        UsageEvents.Event event = new UsageEvents.Event();
+                        int resumedType = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                                ? UsageEvents.Event.ACTIVITY_RESUMED
+                                : UsageEvents.Event.MOVE_TO_FOREGROUND;
+                        String selfPkg = appContext.getPackageName();
+                        while (events.hasNextEvent() && out.size() < 400) {
+                            events.getNextEvent(event);
+                            if (event.getEventType() == resumedType) {
+                                String pkg = event.getPackageName();
+                                if (pkg != null && !pkg.equals(selfPkg)) {
+                                    Map<String, Object> row = new HashMap<>();
+                                    row.put("packageName", pkg);
+                                    row.put("timestampMs", event.getTimeStamp());
+                                    out.add(row);
+                                }
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+                runOnUiThread(() -> result.success(out));
+            });
+        } catch (RejectedExecutionException ignored) {
+            result.success(new ArrayList<>());
+        }
+    }
+
+    private void openSystemUrl(String url, MethodChannel.Result result) {
+        if (url == null || (!url.startsWith("https://") && !url.startsWith("http://"))) {
+            result.success(false);
+            return;
+        }
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+            result.success(true);
+        } catch (Exception e) {
+            result.success(false);
+        }
     }
 
     private void getInstalledIconPacks(MethodChannel.Result result) {

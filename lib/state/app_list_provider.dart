@@ -1,15 +1,15 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:crypto/crypto.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:isar/isar.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../services/app_service.dart';
+import '../services/vault_security.dart';
 import '../theme/app_theme.dart';
+import 'pro_providers.dart';
 
 part 'app_list_provider.g.dart';
 
@@ -554,39 +554,63 @@ final wallpaperBytesProvider = FutureProvider<Uint8List?>((ref) async {
 
 final notificationProvider = StreamProvider<Set<String>>((ref) async* {
   final service = ref.watch(appServiceProvider);
-
-  while (true) {
+  final controller = StreamController<Set<String>>();
+  Future<void> emit() async {
+    if (controller.isClosed) return;
     try {
       final packages = await service.getNotificationPackages();
-      yield packages.toSet();
+      if (!controller.isClosed) controller.add(packages.toSet());
     } catch (_) {
-      yield const <String>{};
+      if (!controller.isClosed) controller.add(const <String>{});
     }
-    await Future<void>.delayed(const Duration(seconds: 5));
   }
+
+  unawaited(emit());
+  final sub = service.onGhostUpdate.listen((_) => unawaited(emit()), onError: (_) {});
+  final fallback = Timer.periodic(const Duration(seconds: 30), (_) => unawaited(emit()));
+  ref.onDispose(() {
+    fallback.cancel();
+    unawaited(sub.cancel());
+    unawaited(controller.close());
+  });
+  yield* controller.stream;
 });
 
 final notificationCountsProvider = StreamProvider<Map<String, int>>((
   ref,
 ) async* {
   final service = ref.watch(appServiceProvider);
-  while (true) {
+  final controller = StreamController<Map<String, int>>();
+  Future<void> emit() async {
+    if (controller.isClosed) return;
     try {
-      yield await service.getNotificationCounts();
+      final counts = await service.getNotificationCounts();
+      if (!controller.isClosed) controller.add(counts);
     } catch (_) {
-      yield const <String, int>{};
+      if (!controller.isClosed) controller.add(const <String, int>{});
     }
-    await Future<void>.delayed(const Duration(seconds: 5));
   }
+
+  unawaited(emit());
+  final sub = service.onGhostUpdate.listen((_) => unawaited(emit()), onError: (_) {});
+  final fallback = Timer.periodic(const Duration(seconds: 30), (_) => unawaited(emit()));
+  ref.onDispose(() {
+    fallback.cancel();
+    unawaited(sub.cancel());
+    unawaited(controller.close());
+  });
+  yield* controller.stream;
 });
 
 final mediaSessionProvider = StreamProvider<Map<String, dynamic>?>((
   ref,
 ) async* {
   final service = ref.watch(appServiceProvider);
+  final controller = StreamController<Map<String, dynamic>?>();
   Map<String, dynamic>? previousPayload;
 
-  while (true) {
+  Future<void> emit() async {
+    if (controller.isClosed) return;
     Map<String, dynamic>? nextPayload;
     try {
       nextPayload = _coerceMediaSessionPayload(
@@ -595,14 +619,21 @@ final mediaSessionProvider = StreamProvider<Map<String, dynamic>?>((
     } catch (_) {
       nextPayload = null;
     }
-
     if (!_sameMediaSessionPayload(previousPayload, nextPayload)) {
       previousPayload = nextPayload;
-      yield nextPayload;
+      if (!controller.isClosed) controller.add(nextPayload);
     }
-
-    await Future<void>.delayed(const Duration(seconds: 2));
   }
+
+  unawaited(emit());
+  final sub = service.onGhostUpdate.listen((_) => unawaited(emit()), onError: (_) {});
+  final fallback = Timer.periodic(const Duration(seconds: 20), (_) => unawaited(emit()));
+  ref.onDispose(() {
+    fallback.cancel();
+    unawaited(sub.cancel());
+    unawaited(controller.close());
+  });
+  yield* controller.stream;
 });
 
 final iconPackProvider = StreamProvider<IconPackDb?>((ref) async* {
@@ -950,37 +981,89 @@ class BlackBoxNotifier {
   final Ref ref;
 
   Future<bool> isPasswordSet() async {
+    final pro = await ref.read(proConfigProvider.future);
+    if (pro.primaryPinSlot != null) return true;
     final isar = await ref.read(isarProvider.future);
     final settings = await isar.blackBoxSettingsDbs.get(1);
     return settings != null && settings.passwordHash.isNotEmpty;
   }
 
   Future<void> setPassword(String pin) async {
+    await ref.read(proConfigProvider.notifier).setPrimaryPin(pin);
+    // Keep Isar flag marked enabled without storing weak unsalted SHA-256 hash.
     final isar = await ref.read(isarProvider.future);
-    final hash = _hashPin(pin);
     await isar.writeTxn(() async {
       await isar.blackBoxSettingsDbs.put(
         BlackBoxSettingsDb()
           ..id = 1
-          ..passwordHash = hash
+          ..passwordHash = 'pbkdf2_v1'
           ..isEnabled = true,
       );
     });
   }
 
   Future<bool> verifyPassword(String pin) async {
-    final isar = await ref.read(isarProvider.future);
-    final settings = await isar.blackBoxSettingsDbs.get(1);
-    if (settings == null || settings.passwordHash.isEmpty) {
-      return false;
-    }
-    return settings.passwordHash == _hashPin(pin);
+    final persona = await verifyPersona(pin);
+    return persona == VaultPersona.primary;
   }
 
-  String _hashPin(String pin) {
-    final bytes = utf8.encode(pin);
-    final digest = sha256.convert(bytes);
-    return digest.toString();
+  Future<Duration> getLockoutRemaining() async {
+    final pro = await ref.read(proConfigProvider.future);
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    return pro.lockoutState.remaining(nowMs);
+  }
+
+  Future<VaultPersona> verifyPersona(String pin) async {
+    final pro = await ref.read(proConfigProvider.future);
+    final proNotifier = ref.read(proConfigProvider.notifier);
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+
+    if (pro.lockoutState.isLocked(nowMs)) {
+      return VaultPersona.none;
+    }
+
+    // One-time seamless migration if a legacy SHA-256 hash exists in Isar.
+    if (pro.primaryPinSlot == null) {
+      final isar = await ref.read(isarProvider.future);
+      final legacy = await isar.blackBoxSettingsDbs.get(1);
+      if (legacy != null &&
+          legacy.passwordHash.isNotEmpty &&
+          legacy.passwordHash != 'pbkdf2_v1') {
+        if (VaultSecurity.verifyLegacySha256(pin, legacy.passwordHash)) {
+          await setPassword(pin);
+          return VaultPersona.primary;
+        }
+        final nextLock = pro.lockoutState.recordFailure(nowMs);
+        await proNotifier.updateLockout(nextLock);
+        await proNotifier.appendAudit(
+          nextLock.isLocked(nowMs) ? 'lockout' : 'failed_pin',
+          nextLock.failedAttempts,
+        );
+        return VaultPersona.none;
+      }
+    }
+
+    final persona = await VaultSecurity.verifyDualPersona(
+      pin,
+      primary: pro.primaryPinSlot,
+      decoy: pro.decoyPinSlot,
+    );
+
+    if (persona != VaultPersona.none) {
+      if (pro.lockoutState.failedAttempts > 0 ||
+          pro.lockoutState.lockedUntilMs > 0) {
+        await proNotifier.updateLockout(const VaultLockoutState());
+      }
+      return persona;
+    }
+
+    final nextLock = pro.lockoutState.recordFailure(nowMs);
+    await proNotifier.updateLockout(nextLock);
+    await proNotifier.appendAudit(
+      nextLock.isLocked(nowMs) ? 'lockout' : 'failed_pin',
+      nextLock.failedAttempts,
+    );
+    return VaultPersona.none;
   }
 }
 
@@ -1019,7 +1102,10 @@ final displayAppsProvider = Provider<List<AppInfo>>((ref) {
       ref.watch(customAppNamesProvider).valueOrNull ?? const <String, String>{};
   final hiddenAppsAsync = ref.watch(hiddenAppsProvider);
 
-  // Wait for hidden apps to load - return empty list during loading to prevent flicker
+  // Wait for hidden apps to load to prevent flicker of hidden apps on cold start.
+  if (hiddenAppsAsync.isLoading && !hiddenAppsAsync.hasValue) {
+    return const <AppInfo>[];
+  }
   final hiddenApps = hiddenAppsAsync.valueOrNull ?? const <HiddenAppDb>[];
   final hiddenPackages = hiddenApps.map((h) => h.packageName).toSet();
 

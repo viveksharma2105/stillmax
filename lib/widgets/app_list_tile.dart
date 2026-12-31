@@ -9,7 +9,9 @@ import '../services/app_service.dart';
 import '../services/icon_resolver.dart';
 import '../services/icon_theme_service.dart';
 import '../state/app_list_provider.dart';
+import '../state/pro_providers.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_action_sheet.dart';
 
 class AppListTile extends ConsumerWidget {
   const AppListTile({
@@ -33,47 +35,13 @@ class AppListTile extends ConsumerWidget {
       if (hapticsEnabled) {
         await HapticFeedback.selectionClick();
       }
-      await ref.read(appServiceProvider).launchApp(app);
+      if (!context.mounted) return;
+      await smartLaunchApp(context, ref, app);
     }
 
     Future<void> openMenu(LongPressStartDetails details) async {
-      final renderObject = Overlay.of(context).context.findRenderObject();
-      if (renderObject is! RenderBox) {
-        return;
-      }
-
-      final selected = await showMenu<String>(
-        context: context,
-        position: RelativeRect.fromRect(
-          Rect.fromLTWH(
-            details.globalPosition.dx,
-            details.globalPosition.dy,
-            1,
-            1,
-          ),
-          Offset.zero & renderObject.size,
-        ),
-        color: AppColors.surfaceContainerHigh,
-        items: const [
-          PopupMenuItem<String>(value: 'open', child: Text('Open')),
-          PopupMenuItem<String>(value: 'app_info', child: Text('App info')),
-          PopupMenuItem<String>(value: 'uninstall', child: Text('Uninstall')),
-        ],
-      );
-
-      switch (selected) {
-        case 'open':
-          await launch();
-          break;
-        case 'app_info':
-          await ref.read(appServiceProvider).openAppInfo(app);
-          break;
-        case 'uninstall':
-          await ref.read(appServiceProvider).uninstallApp(app);
-          break;
-        default:
-          break;
-      }
+      if (!context.mounted) return;
+      await showAppActionSheet(context, ref, app, isStarred: starred);
     }
 
     // Build app icon widget with theme support

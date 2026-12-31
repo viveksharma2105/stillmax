@@ -4,11 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../services/vault_security.dart';
 import '../state/app_list_provider.dart';
+import '../state/pro_providers.dart';
 import '../theme/app_theme.dart';
 import 'black_box_vault_screen.dart';
 
-enum BlackBoxMode { setup, verify, change }
+enum BlackBoxMode { setup, verify, change, setupDecoy }
 
 class BlackBoxPasswordScreen extends ConsumerStatefulWidget {
   const BlackBoxPasswordScreen({super.key, required this.mode});
@@ -33,6 +35,10 @@ class _BlackBoxPasswordScreenState extends ConsumerState<BlackBoxPasswordScreen>
   late AnimationController _successController;
   late Animation<double> _successAnimation;
   StreamSubscription<void>? _homeSubscription;
+  Timer? _lockoutTimer;
+  int _lockoutSecondsLeft = 0;
+  bool _canBiometric = false;
+  bool _verifying = false;
 
   @override
   void initState() {
@@ -58,16 +64,81 @@ class _BlackBoxPasswordScreenState extends ConsumerState<BlackBoxPasswordScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final appService = ref.read(appServiceProvider);
+      unawaited(appService.setSecureWindow(true));
       _homeSubscription = appService.onHomePressed.listen((_) {
         if (mounted) {
           Navigator.of(context).popUntil((route) => route.isFirst);
         }
       });
+      if (widget.mode == BlackBoxMode.verify) {
+        unawaited(_refreshLockoutAndBiometrics());
+      }
     });
+  }
+
+  Future<void> _refreshLockoutAndBiometrics() async {
+    final notifier = ref.read(blackBoxNotifierProvider);
+    final remaining = await notifier.getLockoutRemaining();
+    final pro = ref.read(proConfigProvider).valueOrNull;
+    final bioOk =
+        (pro?.biometricUnlockEnabled ?? true) &&
+        await ref.read(appServiceProvider).canUseBiometrics();
+    if (!mounted) return;
+    setState(() {
+      _canBiometric = bioOk;
+      _lockoutSecondsLeft = remaining.inSeconds;
+    });
+    if (remaining.inSeconds > 0) {
+      _startLockoutCountdown();
+    }
+  }
+
+  void _startLockoutCountdown() {
+    _lockoutTimer?.cancel();
+    _lockoutTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_lockoutSecondsLeft <= 1) {
+        timer.cancel();
+        setState(() {
+          _lockoutSecondsLeft = 0;
+          _errorMessage = '';
+        });
+      } else {
+        setState(() {
+          _lockoutSecondsLeft--;
+          _errorMessage = 'Too many attempts · wait ${_lockoutSecondsLeft}s';
+        });
+      }
+    });
+  }
+
+  Future<void> _tryBiometricUnlock() async {
+    if (_lockoutSecondsLeft > 0) return;
+    final ok = await ref
+        .read(appServiceProvider)
+        .authenticateBiometric(
+          title: 'Unlock Black Box',
+          subtitle: 'Verify fingerprint or face to open vault',
+        );
+    if (!mounted || !ok) return;
+    unawaited(
+      ref.read(proConfigProvider.notifier).appendAudit('unlocked_biometric', 0),
+    );
+    HapticFeedback.mediumImpact();
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(
+        builder: (_) => const BlackBoxVaultScreen(persona: VaultPersona.primary),
+      ),
+    );
   }
 
   @override
   void dispose() {
+    _lockoutTimer?.cancel();
+    unawaited(ref.read(appServiceProvider).setSecureWindow(false));
     _homeSubscription?.cancel();
     _shakeController.dispose();
     _successController.dispose();
@@ -75,6 +146,7 @@ class _BlackBoxPasswordScreenState extends ConsumerState<BlackBoxPasswordScreen>
   }
 
   void _onNumberTap(String number) {
+    if (_verifying || _lockoutSecondsLeft > 0) return;
     HapticFeedback.lightImpact();
     if (_pin.length < 6) {
       setState(() {
@@ -145,20 +217,59 @@ class _BlackBoxPasswordScreenState extends ConsumerState<BlackBoxPasswordScreen>
         break;
 
       case BlackBoxMode.verify:
-        final valid = await notifier.verifyPassword(_pin);
+        setState(() => _verifying = true);
+        final persona = await notifier.verifyPersona(_pin);
         if (!mounted) return;
-        if (valid) {
+        setState(() => _verifying = false);
+        if (persona != VaultPersona.none) {
           HapticFeedback.mediumImpact();
           _successController.forward(from: 0);
           Navigator.of(context).pushReplacement(
-            MaterialPageRoute(builder: (_) => const BlackBoxVaultScreen()),
+            MaterialPageRoute(
+              builder: (_) => BlackBoxVaultScreen(persona: persona),
+            ),
           );
+        } else {
+          final remaining = await notifier.getLockoutRemaining();
+          if (!mounted) return;
+          HapticFeedback.heavyImpact();
+          _shakeController.forward(from: 0);
+          setState(() {
+            _lockoutSecondsLeft = remaining.inSeconds;
+            _errorMessage = remaining.inSeconds > 0
+                ? 'Too many attempts · wait ${remaining.inSeconds}s'
+                : 'Incorrect PIN';
+            _pin = '';
+          });
+          if (remaining.inSeconds > 0) {
+            _startLockoutCountdown();
+          }
+        }
+        break;
+
+      case BlackBoxMode.setupDecoy:
+        if (!_isConfirming) {
+          setState(() {
+            _confirmPin = _pin;
+            _pin = '';
+            _isConfirming = true;
+          });
+        } else if (_pin == _confirmPin) {
+          await ref.read(proConfigProvider.notifier).setDecoyPin(_pin);
+          if (!mounted) return;
+          HapticFeedback.mediumImpact();
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Decoy Persona PIN saved')),
+          );
+          Navigator.of(context).pop();
         } else {
           HapticFeedback.heavyImpact();
           _shakeController.forward(from: 0);
           setState(() {
-            _errorMessage = 'Incorrect PIN';
+            _errorMessage = 'PINs do not match. Try again.';
             _pin = '';
+            _confirmPin = '';
+            _isConfirming = false;
           });
         }
         break;
@@ -229,6 +340,8 @@ class _BlackBoxPasswordScreenState extends ConsumerState<BlackBoxPasswordScreen>
         if (!_isConfirming) return 'Enter Current PIN';
         if (_confirmPin.isEmpty) return 'Enter New PIN';
         return 'Confirm New PIN';
+      case BlackBoxMode.setupDecoy:
+        return _isConfirming ? 'Confirm Decoy PIN' : 'Set Decoy Persona PIN';
     }
   }
 
@@ -244,6 +357,10 @@ class _BlackBoxPasswordScreenState extends ConsumerState<BlackBoxPasswordScreen>
         if (!_isConfirming) return 'Verify your identity';
         if (_confirmPin.isEmpty) return 'Choose a new 6-digit PIN';
         return 'Enter the same PIN again';
+      case BlackBoxMode.setupDecoy:
+        return _isConfirming
+            ? 'Enter the same decoy PIN again'
+            : 'Opens a harmless decoy vault (indistinguishable timing)';
     }
   }
 
@@ -392,7 +509,26 @@ class _BlackBoxPasswordScreenState extends ConsumerState<BlackBoxPasswordScreen>
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: [
-        const SizedBox(width: 72, height: 72), // Empty space
+        if (widget.mode == BlackBoxMode.verify &&
+            _canBiometric &&
+            _lockoutSecondsLeft == 0)
+          InkWell(
+            onTap: _tryBiometricUnlock,
+            borderRadius: BorderRadius.circular(36),
+            child: SizedBox(
+              width: 72,
+              height: 72,
+              child: Center(
+                child: Icon(
+                  Icons.fingerprint_rounded,
+                  size: 32,
+                  color: AppColors.secondary,
+                ),
+              ),
+            ),
+          )
+        else
+          const SizedBox(width: 72, height: 72),
         _buildNumberButton('0'),
         _buildBackspaceButton(),
       ],

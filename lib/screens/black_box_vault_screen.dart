@@ -5,13 +5,20 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../services/app_service.dart';
+import '../services/vault_security.dart';
 import '../state/app_list_provider.dart';
+import '../state/pro_providers.dart';
 import '../theme/app_theme.dart';
 
 class BlackBoxVaultScreen extends ConsumerStatefulWidget {
-  const BlackBoxVaultScreen({super.key, this.showWelcome = false});
+  const BlackBoxVaultScreen({
+    super.key,
+    this.showWelcome = false,
+    this.persona = VaultPersona.primary,
+  });
 
   final bool showWelcome;
+  final VaultPersona persona;
 
   @override
   ConsumerState<BlackBoxVaultScreen> createState() =>
@@ -41,6 +48,7 @@ class _BlackBoxVaultScreenState extends ConsumerState<BlackBoxVaultScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final appService = ref.read(appServiceProvider);
+      unawaited(appService.setSecureWindow(true));
       _homeSubscription = appService.onHomePressed.listen((_) {
         if (mounted) {
           Navigator.of(context).popUntil((route) => route.isFirst);
@@ -51,6 +59,7 @@ class _BlackBoxVaultScreenState extends ConsumerState<BlackBoxVaultScreen>
 
   @override
   void dispose() {
+    unawaited(ref.read(appServiceProvider).setSecureWindow(false));
     _homeSubscription?.cancel();
     _gridAnimationController.dispose();
     WidgetsBinding.instance.removeObserver(this);
@@ -204,7 +213,23 @@ class _BlackBoxVaultScreenState extends ConsumerState<BlackBoxVaultScreen>
 
   @override
   Widget build(BuildContext context) {
+    final isDecoy = widget.persona == VaultPersona.decoy;
     final hiddenAppsAsync = ref.watch(hiddenAppsProvider);
+    final decoyPackages =
+        ref.watch(proConfigProvider).valueOrNull?.decoyPackages ??
+        const <String>{};
+    final installed = ref.watch(appListProvider).valueOrNull ?? const <AppInfo>[];
+    final decoyApps = isDecoy
+        ? installed
+              .where((a) => decoyPackages.contains(a.packageName))
+              .map(
+                (a) => HiddenAppDb()
+                  ..packageName = appIdentityKey(a)
+                  ..appName = a.name
+                  ..icon = a.icon,
+              )
+              .toList(growable: false)
+        : const <HiddenAppDb>[];
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -225,21 +250,24 @@ class _BlackBoxVaultScreenState extends ConsumerState<BlackBoxVaultScreen>
         ),
         centerTitle: true,
         actions: [
-          IconButton(
-            icon: const Icon(Icons.add),
-            onPressed: _addAppsToVault,
-            tooltip: 'Add apps',
-          ),
+          if (!isDecoy)
+            IconButton(
+              icon: const Icon(Icons.add),
+              onPressed: _addAppsToVault,
+              tooltip: 'Add apps',
+            ),
         ],
       ),
       body: SafeArea(
-        child: hiddenAppsAsync.when(
-          data: (hiddenApps) => hiddenApps.isEmpty
-              ? _buildEmptyState()
-              : _buildAppGrid(hiddenApps),
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (error, stack) => Center(child: Text('Error: $error')),
-        ),
+        child: isDecoy
+            ? (decoyApps.isEmpty ? _buildEmptyState() : _buildAppGrid(decoyApps))
+            : hiddenAppsAsync.when(
+                data: (hiddenApps) => hiddenApps.isEmpty
+                    ? _buildEmptyState()
+                    : _buildAppGrid(hiddenApps),
+                loading: () => const Center(child: CircularProgressIndicator()),
+                error: (error, stack) => Center(child: Text('Error: $error')),
+              ),
       ),
     );
   }

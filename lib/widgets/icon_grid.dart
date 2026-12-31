@@ -51,7 +51,6 @@ class GridAppIcon extends ConsumerStatefulWidget {
 
 class _GridAppIconState extends ConsumerState<GridAppIcon> {
   bool _pressed = false;
-  final _service = AppService();
   final _cache = IconCache();
   Uint8List? _effectiveIcon;
 
@@ -91,7 +90,9 @@ class _GridAppIconState extends ConsumerState<GridAppIcon> {
       return;
     }
 
-    final packed = await _service.getIconFromPack(pack, widget.app.packageName);
+    final packed = await ref
+        .read(appServiceProvider)
+        .getIconFromPack(pack, widget.app.packageName);
     if (!mounted) return;
     if (packed != null && packed.isNotEmpty) {
       _cache.put(key, packed);

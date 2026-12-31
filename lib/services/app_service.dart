@@ -58,6 +58,13 @@ class AppService {
   static const EventChannel _homeEventChannel = EventChannel(
     'com.stillmax/home_events',
   );
+  static const EventChannel _ghostEventChannel = EventChannel(
+    'com.stillmax/ghost_events',
+  );
+
+  /// Emits whenever notifications, Action Ghosts, or active media state change.
+  Stream<void> get onGhostUpdate =>
+      _ghostEventChannel.receiveBroadcastStream().map((_) {});
 
   Stream<AppEvent> watchAppEvents() {
     return _eventsChannel.receiveBroadcastStream().map((dynamic event) {
@@ -444,6 +451,293 @@ class AppService {
       debugPrint('Notification listener check error: ${e.message}');
       return false;
     }
+  }
+
+  Future<List<ActionGhost>> getActionGhosts() async {
+    try {
+      final List<dynamic>? result = await _channel.invokeMethod(
+        'getActionGhosts',
+      );
+      if (result == null) return const <ActionGhost>[];
+      return result
+          .whereType<Map<dynamic, dynamic>>()
+          .map((m) => ActionGhost.fromMap(m))
+          .toList(growable: false);
+    } catch (_) {
+      return const <ActionGhost>[];
+    }
+  }
+
+  Future<bool> triggerActionGhost(String id, {String? replyText}) async {
+    try {
+      final bool? ok = await _channel.invokeMethod<bool>('triggerActionGhost', {
+        'id': id,
+        'replyText': replyText,
+      });
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> dismissActionGhost(String id) async {
+    try {
+      final bool? ok = await _channel.invokeMethod<bool>('dismissActionGhost', {
+        'id': id,
+      });
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> copySensitiveText(
+    String text, {
+    String label = 'OTP',
+    int autoClearSeconds = 60,
+  }) async {
+    try {
+      final bool? ok = await _channel.invokeMethod<bool>('copySensitiveText', {
+        'text': text,
+        'label': label,
+        'autoClearSeconds': autoClearSeconds,
+      });
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> setSecureWindow(bool enabled) async {
+    try {
+      final bool? ok = await _channel.invokeMethod<bool>('setSecureWindow', {
+        'enabled': enabled,
+      });
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> canUseBiometrics() async {
+    try {
+      final bool? ok = await _channel.invokeMethod<bool>('canUseBiometrics');
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> authenticateBiometric({
+    String title = 'Unlock Black Box',
+    String subtitle = 'Verify your identity',
+  }) async {
+    try {
+      final bool? ok = await _channel.invokeMethod<bool>(
+        'authenticateBiometric',
+        {'title': title, 'subtitle': subtitle},
+      );
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<WallpaperPalette?> getWallpaperPalette() async {
+    try {
+      final map = await _channel.invokeMapMethod<String, dynamic>(
+        'getWallpaperPalette',
+      );
+      if (map == null) return null;
+      return WallpaperPalette.fromMap(map);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<List<AppShortcutInfo>> getAppShortcuts(AppInfo app) async {
+    try {
+      final List<dynamic>? result = await _channel.invokeMethod(
+        'getAppShortcuts',
+        app.toChannelMap(),
+      );
+      if (result == null) return const <AppShortcutInfo>[];
+      return result
+          .whereType<Map<dynamic, dynamic>>()
+          .map((m) => AppShortcutInfo.fromMap(m))
+          .toList(growable: false);
+    } catch (_) {
+      return const <AppShortcutInfo>[];
+    }
+  }
+
+  Future<bool> launchAppShortcut(AppShortcutInfo shortcut) async {
+    try {
+      final bool? ok = await _channel.invokeMethod<bool>('launchAppShortcut', {
+        'packageName': shortcut.packageName,
+        'id': shortcut.id,
+        'userSerial': shortcut.userSerial,
+        'userUid': shortcut.userUid,
+      });
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> hasUsageStatsAccess() async {
+    try {
+      final bool? ok = await _channel.invokeMethod<bool>('hasUsageStatsAccess');
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> openUsageStatsSettings() async {
+    try {
+      final bool? ok = await _channel.invokeMethod<bool>(
+        'openUsageStatsSettings',
+      );
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<List<({String packageName, int timestampMs})>> getUsageEvents({
+    required int sinceMs,
+  }) async {
+    try {
+      final List<dynamic>? result = await _channel.invokeMethod(
+        'getUsageEvents',
+        {'sinceMs': sinceMs},
+      );
+      if (result == null) return const [];
+      return result
+          .whereType<Map<dynamic, dynamic>>()
+          .map(
+            (m) => (
+              packageName: m['packageName']?.toString() ?? '',
+              timestampMs: (m['timestampMs'] as num?)?.toInt() ?? 0,
+            ),
+          )
+          .where((e) => e.packageName.isNotEmpty && e.timestampMs > 0)
+          .toList(growable: false);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<bool> openSystemUrl(String url) async {
+    try {
+      final bool? ok = await _channel.invokeMethod<bool>('openSystemUrl', {
+        'url': url,
+      });
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+}
+
+class ActionGhost {
+  const ActionGhost({
+    required this.id,
+    required this.kind,
+    required this.title,
+    required this.subtitle,
+    required this.packageName,
+    required this.appLabel,
+    required this.otpCode,
+    required this.supportsReply,
+    required this.postedAtMs,
+    required this.expiresAtMs,
+  });
+
+  final String id;
+  final String kind; // 'otp', 'reply', 'action'
+  final String title;
+  final String subtitle;
+  final String packageName;
+  final String appLabel;
+  final String otpCode;
+  final bool supportsReply;
+  final int postedAtMs;
+  final int expiresAtMs;
+
+  bool get isOtp => kind == 'otp' && otpCode.isNotEmpty;
+
+  factory ActionGhost.fromMap(Map<dynamic, dynamic> map) {
+    return ActionGhost(
+      id: map['id']?.toString() ?? '',
+      kind: map['kind']?.toString() ?? 'action',
+      title: map['title']?.toString() ?? '',
+      subtitle: map['subtitle']?.toString() ?? '',
+      packageName: map['packageName']?.toString() ?? '',
+      appLabel: map['appLabel']?.toString() ?? '',
+      otpCode: map['otpCode']?.toString() ?? '',
+      supportsReply: map['supportsReply'] == true,
+      postedAtMs: (map['postedAtMs'] as num?)?.toInt() ?? 0,
+      expiresAtMs: (map['expiresAtMs'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class WallpaperPalette {
+  const WallpaperPalette({
+    required this.primaryColorValue,
+    required this.secondaryColorValue,
+    required this.topLuminance,
+    required this.bottomLuminance,
+    required this.isBusyTop,
+    required this.topEdgeEnergy,
+  });
+
+  final int primaryColorValue;
+  final int secondaryColorValue;
+  final double topLuminance;
+  final double bottomLuminance;
+  final bool isBusyTop;
+  final double topEdgeEnergy;
+
+  factory WallpaperPalette.fromMap(Map<String, dynamic> map) {
+    return WallpaperPalette(
+      primaryColorValue:
+          (map['primaryColor'] as num?)?.toInt() ?? 0xFFD2BBFF,
+      secondaryColorValue:
+          (map['secondaryColor'] as num?)?.toInt() ?? 0xFF5DE6FF,
+      topLuminance: (map['topLuminance'] as num?)?.toDouble() ?? 0.2,
+      bottomLuminance: (map['bottomLuminance'] as num?)?.toDouble() ?? 0.2,
+      isBusyTop: map['isBusyTop'] == true,
+      topEdgeEnergy: (map['topEdgeEnergy'] as num?)?.toDouble() ?? 0.0,
+    );
+  }
+}
+
+class AppShortcutInfo {
+  const AppShortcutInfo({
+    required this.id,
+    required this.label,
+    required this.packageName,
+    required this.userSerial,
+    required this.userUid,
+  });
+
+  final String id;
+  final String label;
+  final String packageName;
+  final int userSerial;
+  final int userUid;
+
+  factory AppShortcutInfo.fromMap(Map<dynamic, dynamic> map) {
+    return AppShortcutInfo(
+      id: map['id']?.toString() ?? '',
+      label: map['label']?.toString() ?? '',
+      packageName: map['packageName']?.toString() ?? '',
+      userSerial: (map['userSerial'] as num?)?.toInt() ?? 0,
+      userUid: (map['userUid'] as num?)?.toInt() ?? -1,
+    );
   }
 }
 
