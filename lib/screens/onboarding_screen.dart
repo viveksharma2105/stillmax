@@ -28,13 +28,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
   Future<void> _finish() async {
     try {
-      final isar = await ref.read(isarProvider.future);
-      await isar.writeTxn(() async {
-        await isar.onboardingDbs.put(
-          OnboardingDb()
-            ..id = 1
-            ..hasOnboarded = true,
-        );
+      await ref.read(localStoreProvider).update('onboarding', (db) {
+        db.onboarding = OnboardingDb()..hasOnboarded = true;
       });
     } catch (e) {
       debugPrint('Onboarding finish error: $e');

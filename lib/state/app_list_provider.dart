@@ -3,15 +3,15 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:isar/isar.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../services/app_service.dart';
+import '../services/local_store.dart';
 import '../services/vault_security.dart';
 import '../theme/app_theme.dart';
 import 'pro_providers.dart';
 
-part 'app_list_provider.g.dart';
+export '../services/local_store.dart';
 
 String appIdentityKey(AppInfo app) => app.instanceKey;
 
@@ -63,256 +63,58 @@ enum StarredResult { added, removed, limitReached, unchanged }
 
 final appServiceProvider = Provider<AppService>((ref) => AppService());
 
-@collection
-class AppInfoDb {
-  Id id = Isar.autoIncrement;
-
-  @Index(unique: true)
-  late String packageName;
-
-  late String appName;
-
-  late List<int> icon;
-
-  late int position;
-}
-
-@collection
-class DockApp {
-  Id id = Isar.autoIncrement;
-
-  @Index(unique: true)
-  late String packageName;
-
-  late String appName;
-
-  late List<int> icon;
-
-  late int position;
-}
-
-@collection
-class SettingsDb {
-  Id id = 1;
-  late int gridColumns;
-  late int iconSize;
-  late bool showLabels;
-  late int fontSize;
-  late int dockIconCount;
-  late bool showDockLabels;
-  late int doubleTapAction;
-  late int swipeLeftAction;
-  late int pinchAction;
-  late bool showRecents;
-  bool showWeatherWidget = true;
-  late int iconShape; // 0=circle, 1=rounded, 2=teardrop, 3=squarish
-  late double fontScaleFactor;
-  late bool hapticsEnabled;
-  late String clockStyle; // 'digital', 'digital_thin', 'analog'
-  late int iconTheme; // AppIconTheme index
-  late double
-  clockSpacing; // spacing between clock header and favourites (default 40.0)
-  late double
-  sidebarSpacing; // vertical offset of sidebar from top edge, default 100.0
-  late double
-  favoritesSpacing; // vertical spacing between favorites section header and app list, default 8.0
-  late double
-  sidebarHorizontalOffset; // horizontal offset of sidebar from right edge, default 16.0
-  int? leftWidgetSlotId; // appWidgetId for left slot in TimeHeader PageView
-  int? rightWidgetSlotId; // appWidgetId for right slot in TimeHeader PageView
-}
-
-@collection
-class PageLayoutDb {
-  Id id = Isar.autoIncrement;
-  @Index(unique: true)
-  late int pageIndex;
-  late List<String> packageNames;
-}
-
-@collection
-class FolderDb {
-  Id id = Isar.autoIncrement;
-  @Index(unique: true)
-  late String folderId;
-  late String name;
-  late int pageIndex;
-  late double x;
-  late double y;
-  late bool inDock;
-}
-
-@collection
-class FolderAppDb {
-  Id id = Isar.autoIncrement;
-  late String folderId;
-  late String packageName;
-  late String appName;
-  late List<int> icon;
-  late int position;
-}
-
-@collection
-class RecentAppDb {
-  Id id = Isar.autoIncrement;
-  @Index(unique: true)
-  late String packageName;
-  late String appName;
-  late List<int> icon;
-  late int position;
-}
-
-@collection
-class CustomAppNameDb {
-  Id id = Isar.autoIncrement;
-  @Index(unique: true)
-  late String packageName;
-  late String customName;
-}
-
-@collection
-class IconPackDb {
-  Id id = 1;
-  late String selectedPackageName;
-  late String selectedPackLabel;
-}
-
-@collection
-class OnboardingDb {
-  Id id = 1;
-  late bool hasOnboarded;
-}
-
-@collection
-class StarredAppDb {
-  Id id = Isar.autoIncrement;
-  @Index(unique: true)
-  late String packageName;
-  late int position;
-}
-
-@collection
-class BlackBoxSettingsDb {
-  Id id = 1; // Singleton
-  late String passwordHash; // SHA-256 hash of 6-digit PIN
-  late bool isEnabled;
-}
-
-@collection
-class HiddenAppDb {
-  Id id = Isar.autoIncrement;
-
-  @Index(unique: true)
-  late String packageName;
-
-  late String appName;
-
-  late List<int> icon;
-}
-
-@collection
-class WeatherCacheDb {
-  Id id = 1;
-  late String city;
-  late double temperature;
-  late String condition;
-  late String conditionCode;
-  late DateTime lastFetched;
-}
-
-@collection
-class HomeWidgetDb {
-  Id id = Isar.autoIncrement;
-
-  @Index(unique: true)
-  late int appWidgetId;
-
-  late String label;
-  late String providerPackage;
-  late String providerClass;
-  late int minWidth;
-  late int minHeight;
-  late int position;
-}
-
 enum IconShape { circle, rounded, teardrop, squarish }
 
-SettingsDb _defaultSettingsDb() {
-  return SettingsDb()
-    ..gridColumns = 4
-    ..iconSize = 56
-    ..showLabels = true
-    ..fontSize = 1
-    ..dockIconCount = 5
-    ..showDockLabels = false
-    ..doubleTapAction = 0
-    ..swipeLeftAction = 0
-    ..pinchAction = 0
-    ..showRecents = true
-    ..showWeatherWidget = true
-    ..iconShape = 1
-    ..fontScaleFactor = 1.0
-    ..hapticsEnabled = true
-    ..clockStyle = 'digital'
-    ..iconTheme = AppIconTheme.defaultTheme.index
-    ..clockSpacing = 40.0
-    ..sidebarSpacing = 100.0
-    ..favoritesSpacing = 8.0
-    ..sidebarHorizontalOffset = 16.0;
-}
-
-final isarProvider = FutureProvider<Isar>((ref) async {
-  final dir = await getApplicationDocumentsDirectory();
-  return Isar.open([
-    AppInfoDbSchema,
-    DockAppSchema,
-    SettingsDbSchema,
-    PageLayoutDbSchema,
-    FolderDbSchema,
-    FolderAppDbSchema,
-    RecentAppDbSchema,
-    CustomAppNameDbSchema,
-    IconPackDbSchema,
-    OnboardingDbSchema,
-    StarredAppDbSchema,
-    BlackBoxSettingsDbSchema,
-    HiddenAppDbSchema,
-    WeatherCacheDbSchema,
-    HomeWidgetDbSchema,
-  ], directory: dir.path);
+final localStoreProvider = Provider<LocalStore>((ref) {
+  final store = LocalStore();
+  ref.onDispose(store.dispose);
+  return store;
 });
 
 final settingsProvider = StreamProvider<SettingsDb>((ref) async* {
-  final isar = await ref.watch(isarProvider.future);
-  final existing = await isar.settingsDbs.get(1);
-  if (existing != null) yield existing;
-  yield* isar.settingsDbs.watchObject(1, fireImmediately: true).map((v) {
-    return v ?? (existing ?? _defaultSettingsDb());
-  });
+  final store = ref.watch(localStoreProvider);
+  yield (await store.load()).settings;
+  await for (final section in store.changes) {
+    if (section == 'settings') {
+      yield (await store.load()).settings;
+    }
+  }
 });
 
 final pageLayoutsProvider = StreamProvider<List<PageLayoutDb>>((ref) async* {
-  final isar = await ref.watch(isarProvider.future);
-  yield await isar.pageLayoutDbs.where().findAll();
-  yield* isar.pageLayoutDbs
-      .watchLazy(fireImmediately: true)
-      .asyncMap((_) => isar.pageLayoutDbs.where().findAll());
+  final store = ref.watch(localStoreProvider);
+  yield List<PageLayoutDb>.unmodifiable((await store.load()).pageLayouts);
+  await for (final section in store.changes) {
+    if (section == 'pageLayouts') {
+      yield List<PageLayoutDb>.unmodifiable((await store.load()).pageLayouts);
+    }
+  }
 });
 
 final foldersProvider = StreamProvider<List<FolderDb>>((ref) async* {
-  final isar = await ref.watch(isarProvider.future);
-  yield await isar.folderDbs.where().findAll();
-  yield* isar.folderDbs
-      .watchLazy(fireImmediately: true)
-      .asyncMap((_) => isar.folderDbs.where().findAll());
+  final store = ref.watch(localStoreProvider);
+  yield List<FolderDb>.unmodifiable((await store.load()).folders);
+  await for (final section in store.changes) {
+    if (section == 'folders') {
+      yield List<FolderDb>.unmodifiable((await store.load()).folders);
+    }
+  }
 });
 
 final recentsProvider = StreamProvider<List<RecentAppDb>>((ref) async* {
-  final isar = await ref.watch(isarProvider.future);
-  yield await isar.recentAppDbs.where().sortByPosition().findAll();
-  yield* isar.recentAppDbs
-      .watchLazy(fireImmediately: true)
-      .asyncMap((_) => isar.recentAppDbs.where().sortByPosition().findAll());
+  final store = ref.watch(localStoreProvider);
+  List<RecentAppDb> sorted(LocalDbSnapshot db) {
+    final copy = [...db.recents]
+      ..sort((a, b) => a.position.compareTo(b.position));
+    return copy;
+  }
+
+  yield sorted(await store.load());
+  await for (final section in store.changes) {
+    if (section == 'recents') {
+      yield sorted(await store.load());
+    }
+  }
 });
 
 final batteryProvider = StreamProvider<Map<String, dynamic>>((ref) async* {
@@ -641,9 +443,13 @@ final mediaSessionProvider = StreamProvider<Map<String, dynamic>?>((
 });
 
 final iconPackProvider = StreamProvider<IconPackDb?>((ref) async* {
-  final isar = await ref.watch(isarProvider.future);
-  yield await isar.iconPackDbs.get(1);
-  yield* isar.iconPackDbs.watchObject(1, fireImmediately: true);
+  final store = ref.watch(localStoreProvider);
+  yield (await store.load()).iconPack;
+  await for (final section in store.changes) {
+    if (section == 'iconPack') {
+      yield (await store.load()).iconPack;
+    }
+  }
 });
 
 final installedIconPacksProvider = FutureProvider<List<IconPackInfo>>((ref) {
@@ -653,30 +459,25 @@ final installedIconPacksProvider = FutureProvider<List<IconPackInfo>>((ref) {
 final customAppNamesProvider = StreamProvider<Map<String, String>>((
   ref,
 ) async* {
-  final isar = await ref.watch(isarProvider.future);
-
-  Future<Map<String, String>> load() async {
-    final rows = await isar.customAppNameDbs.where().findAll();
-    return {
-      for (final row in rows)
-        if (row.packageName.isNotEmpty && row.customName.isNotEmpty)
-          row.packageName: row.customName,
-    };
+  final store = ref.watch(localStoreProvider);
+  yield Map<String, String>.unmodifiable((await store.load()).customAppNames);
+  await for (final section in store.changes) {
+    if (section == 'customAppNames') {
+      yield Map<String, String>.unmodifiable(
+        (await store.load()).customAppNames,
+      );
+    }
   }
-
-  yield await load();
-  yield* isar.customAppNameDbs
-      .watchLazy(fireImmediately: true)
-      .asyncMap((_) => load());
 });
 
 final onboardingProvider = StreamProvider<OnboardingDb?>((ref) async* {
-  final isar = await ref.watch(isarProvider.future);
-
-  Future<OnboardingDb?> load() async => isar.onboardingDbs.get(1);
-
-  yield await load();
-  yield* isar.onboardingDbs.watchObject(1, fireImmediately: true);
+  final store = ref.watch(localStoreProvider);
+  yield (await store.load()).onboarding;
+  await for (final section in store.changes) {
+    if (section == 'onboarding') {
+      yield (await store.load()).onboarding;
+    }
+  }
 });
 
 class HomeWidgetEntry {
@@ -707,9 +508,10 @@ final widgetListProvider =
 final homeWidgetsProvider = widgetListProvider;
 
 class WidgetListNotifier extends AsyncNotifier<List<HomeWidgetEntry>> {
-  Future<List<HomeWidgetEntry>> _loadFromIsar() async {
-    final isar = await ref.read(isarProvider.future);
-    final rows = await isar.homeWidgetDbs.where().sortByPosition().findAll();
+  Future<List<HomeWidgetEntry>> _load() async {
+    final db = await ref.read(localStoreProvider).load();
+    final rows = [...db.homeWidgets]
+      ..sort((a, b) => a.position.compareTo(b.position));
     return rows
         .map(
           (row) => HomeWidgetEntry(
@@ -726,13 +528,10 @@ class WidgetListNotifier extends AsyncNotifier<List<HomeWidgetEntry>> {
   }
 
   @override
-  Future<List<HomeWidgetEntry>> build() async {
-    return _loadFromIsar();
-  }
+  Future<List<HomeWidgetEntry>> build() async => _load();
 
   Future<void> refresh() async {
-    state = const AsyncValue.loading();
-    state = AsyncValue.data(await _loadFromIsar());
+    state = AsyncValue.data(await _load());
   }
 
   Future<void> addWidget({
@@ -743,15 +542,10 @@ class WidgetListNotifier extends AsyncNotifier<List<HomeWidgetEntry>> {
     required int minWidth,
     required int minHeight,
   }) async {
-    final current = state.valueOrNull ?? await _loadFromIsar();
-    if (current.any((entry) => entry.appWidgetId == appWidgetId)) {
-      return;
-    }
-
-    final isar = await ref.read(isarProvider.future);
-    final nextPosition = current.length;
-    await isar.writeTxn(
-      () => isar.homeWidgetDbs.putByAppWidgetId(
+    final store = ref.read(localStoreProvider);
+    await store.update('homeWidgets', (db) {
+      if (db.homeWidgets.any((e) => e.appWidgetId == appWidgetId)) return;
+      db.homeWidgets.add(
         HomeWidgetDb()
           ..appWidgetId = appWidgetId
           ..label = label
@@ -759,47 +553,39 @@ class WidgetListNotifier extends AsyncNotifier<List<HomeWidgetEntry>> {
           ..providerClass = providerClass
           ..minWidth = minWidth
           ..minHeight = minHeight
-          ..position = nextPosition,
-      ),
-    );
+          ..position = db.homeWidgets.length,
+      );
+    });
     await refresh();
   }
 
   Future<void> removeWidget(int appWidgetId) async {
-    final isar = await ref.read(isarProvider.future);
-    await isar.writeTxn(() async {
-      await isar.homeWidgetDbs.deleteByAppWidgetId(appWidgetId);
-      final remaining = await isar.homeWidgetDbs
-          .where()
-          .sortByPosition()
-          .findAll();
-      for (var i = 0; i < remaining.length; i++) {
-        if (remaining[i].position == i) continue;
-        remaining[i].position = i;
-        await isar.homeWidgetDbs.put(remaining[i]);
+    final store = ref.read(localStoreProvider);
+    await store.update('homeWidgets', (db) {
+      db.homeWidgets.removeWhere((e) => e.appWidgetId == appWidgetId);
+      db.homeWidgets.sort((a, b) => a.position.compareTo(b.position));
+      for (var i = 0; i < db.homeWidgets.length; i++) {
+        db.homeWidgets[i].position = i;
       }
     });
     await refresh();
   }
 
   Future<void> reorderWidgets(int oldIndex, int newIndex) async {
-    final current = [...(state.valueOrNull ?? await _loadFromIsar())];
+    final current = [...(state.valueOrNull ?? await _load())];
     if (oldIndex < 0 || oldIndex >= current.length) return;
     if (newIndex < 0 || newIndex >= current.length) return;
 
     final item = current.removeAt(oldIndex);
     current.insert(newIndex, item);
 
-    final isar = await ref.read(isarProvider.future);
-    await isar.writeTxn(() async {
-      for (var i = 0; i < current.length; i++) {
-        final entry = current[i];
-        final row = await isar.homeWidgetDbs.getByAppWidgetId(
-          entry.appWidgetId,
-        );
-        if (row == null) continue;
-        row.position = i;
-        await isar.homeWidgetDbs.put(row);
+    final order = {
+      for (var i = 0; i < current.length; i++) current[i].appWidgetId: i,
+    };
+    await ref.read(localStoreProvider).update('homeWidgets', (db) {
+      for (final row in db.homeWidgets) {
+        final idx = order[row.appWidgetId];
+        if (idx != null) row.position = idx;
       }
     });
     await refresh();
@@ -818,17 +604,8 @@ class IconThemeNotifier extends Notifier<AppIconTheme> {
   }
 
   Future<void> _loadTheme() async {
-    final isar = await ref.read(isarProvider.future);
-    final settings = await isar.settingsDbs.get(1);
-    if (settings == null) {
-      await isar.writeTxn(() async {
-        await isar.settingsDbs.put(_defaultSettingsDb());
-      });
-      state = AppIconTheme.defaultTheme;
-      return;
-    }
-
-    final index = settings.iconTheme;
+    final db = await ref.read(localStoreProvider).load();
+    final index = db.settings.iconTheme;
     if (index < 0 || index >= AppIconTheme.values.length) {
       state = AppIconTheme.defaultTheme;
       return;
@@ -837,13 +614,10 @@ class IconThemeNotifier extends Notifier<AppIconTheme> {
   }
 
   Future<void> setTheme(AppIconTheme theme) async {
-    final isar = await ref.read(isarProvider.future);
-    await isar.writeTxn(() async {
-      final settings = await isar.settingsDbs.get(1) ?? _defaultSettingsDb();
-      settings.iconTheme = theme.index;
-      await isar.settingsDbs.put(settings);
-    });
     state = theme;
+    await ref.read(localStoreProvider).update('settings', (db) {
+      db.settings.iconTheme = theme.index;
+    });
   }
 }
 
@@ -859,8 +633,9 @@ class StarredAppsNotifier extends Notifier<List<String>> {
   }
 
   Future<void> _load() async {
-    final isar = await ref.read(isarProvider.future);
-    final rows = await isar.starredAppDbs.where().sortByPosition().findAll();
+    final db = await ref.read(localStoreProvider).load();
+    final rows = [...db.starredApps]
+      ..sort((a, b) => a.position.compareTo(b.position));
     state = rows.map((row) => row.packageName).toList(growable: false);
   }
 
@@ -869,7 +644,7 @@ class StarredAppsNotifier extends Notifier<List<String>> {
     if (normalized.isEmpty) return StarredResult.unchanged;
 
     final current = [...state];
-    final isar = await ref.read(isarProvider.future);
+    final store = ref.read(localStoreProvider);
 
     int findStoredIndex() {
       for (var i = 0; i < current.length; i++) {
@@ -886,16 +661,12 @@ class StarredAppsNotifier extends Notifier<List<String>> {
       final storedKey = current[existingIndex];
       current.removeAt(existingIndex);
       state = current;
-      await isar.writeTxn(() async {
-        await isar.starredAppDbs.deleteByPackageName(storedKey);
-        if (storedKey != normalized) {
-          await isar.starredAppDbs.deleteByPackageName(normalized);
-        }
-        for (var i = 0; i < current.length; i++) {
-          final row = await isar.starredAppDbs.getByPackageName(current[i]);
-          if (row == null || row.position == i) continue;
-          row.position = i;
-          await isar.starredAppDbs.put(row);
+      await store.update('starredApps', (db) {
+        db.starredApps.removeWhere(
+          (e) => e.packageName == storedKey || e.packageName == normalized,
+        );
+        for (var i = 0; i < db.starredApps.length; i++) {
+          db.starredApps[i].position = i;
         }
       });
       return StarredResult.removed;
@@ -907,16 +678,12 @@ class StarredAppsNotifier extends Notifier<List<String>> {
 
     current.add(normalized);
     state = current;
-    await isar.writeTxn(() async {
-      final existing = await isar.starredAppDbs
-          .where()
-          .sortByPosition()
-          .findAll();
-      final nextPosition = existing.isEmpty ? 0 : existing.last.position + 1;
-      await isar.starredAppDbs.putByPackageName(
+    await store.update('starredApps', (db) {
+      if (db.starredApps.any((e) => e.packageName == normalized)) return;
+      db.starredApps.add(
         StarredAppDb()
           ..packageName = normalized
-          ..position = nextPosition,
+          ..position = db.starredApps.length,
       );
     });
     return StarredResult.added;
@@ -926,9 +693,13 @@ class StarredAppsNotifier extends Notifier<List<String>> {
 final blackBoxSettingsProvider = StreamProvider<BlackBoxSettingsDb?>((
   ref,
 ) async* {
-  final isar = await ref.watch(isarProvider.future);
-  yield await isar.blackBoxSettingsDbs.get(1);
-  yield* isar.blackBoxSettingsDbs.watchObject(1, fireImmediately: true);
+  final store = ref.watch(localStoreProvider);
+  yield (await store.load()).blackBoxSettings;
+  await for (final section in store.changes) {
+    if (section == 'blackBoxSettings') {
+      yield (await store.load()).blackBoxSettings;
+    }
+  }
 });
 
 final hiddenAppsProvider =
@@ -939,23 +710,22 @@ final hiddenAppsProvider =
 class HiddenAppsNotifier extends AsyncNotifier<List<HiddenAppDb>> {
   @override
   Future<List<HiddenAppDb>> build() async {
-    final isar = await ref.read(isarProvider.future);
-    final rows = await isar.hiddenAppDbs.where().findAll();
-    return rows;
+    final db = await ref.read(localStoreProvider).load();
+    return List<HiddenAppDb>.unmodifiable(db.hiddenApps);
   }
 
   Future<void> _load() async {
-    final isar = await ref.read(isarProvider.future);
-    final rows = await isar.hiddenAppDbs.where().findAll();
-    state = AsyncValue.data(rows);
+    final db = await ref.read(localStoreProvider).load();
+    state = AsyncValue.data(List<HiddenAppDb>.unmodifiable(db.hiddenApps));
   }
 
   Future<void> hideApp(AppInfo app) async {
-    final isar = await ref.read(isarProvider.future);
-    await isar.writeTxn(() async {
-      await isar.hiddenAppDbs.putByPackageName(
+    final key = appIdentityKey(app);
+    await ref.read(localStoreProvider).update('hiddenApps', (db) {
+      db.hiddenApps.removeWhere((e) => e.packageName == key);
+      db.hiddenApps.add(
         HiddenAppDb()
-          ..packageName = appIdentityKey(app)
+          ..packageName = key
           ..appName = app.name
           ..icon = app.icon,
       );
@@ -964,16 +734,13 @@ class HiddenAppsNotifier extends AsyncNotifier<List<HiddenAppDb>> {
   }
 
   Future<void> unhideApp(String packageName) async {
-    final isar = await ref.read(isarProvider.future);
-    await isar.writeTxn(() async {
-      await isar.hiddenAppDbs.deleteByPackageName(packageName);
+    await ref.read(localStoreProvider).update('hiddenApps', (db) {
+      db.hiddenApps.removeWhere((e) => e.packageName == packageName);
     });
     await _load();
   }
 
-  Future<void> refresh() async {
-    await _load();
-  }
+  Future<void> refresh() async => _load();
 }
 
 final blackBoxNotifierProvider = Provider<BlackBoxNotifier>(
@@ -987,22 +754,18 @@ class BlackBoxNotifier {
   Future<bool> isPasswordSet() async {
     final pro = await ref.read(proConfigProvider.future);
     if (pro.primaryPinSlot != null) return true;
-    final isar = await ref.read(isarProvider.future);
-    final settings = await isar.blackBoxSettingsDbs.get(1);
+    final db = await ref.read(localStoreProvider).load();
+    final settings = db.blackBoxSettings;
     return settings != null && settings.passwordHash.isNotEmpty;
   }
 
   Future<void> setPassword(String pin) async {
     await ref.read(proConfigProvider.notifier).setPrimaryPin(pin);
-    // Keep Isar flag marked enabled without storing weak unsalted SHA-256 hash.
-    final isar = await ref.read(isarProvider.future);
-    await isar.writeTxn(() async {
-      await isar.blackBoxSettingsDbs.put(
-        BlackBoxSettingsDb()
-          ..id = 1
-          ..passwordHash = 'pbkdf2_v1'
-          ..isEnabled = true,
-      );
+    await ref.read(localStoreProvider).update('blackBoxSettings', (db) {
+      db.blackBoxSettings = BlackBoxSettingsDb()
+        ..id = 1
+        ..passwordHash = 'pbkdf2_v1'
+        ..isEnabled = true;
     });
   }
 
@@ -1026,10 +789,9 @@ class BlackBoxNotifier {
       return VaultPersona.none;
     }
 
-    // One-time seamless migration if a legacy SHA-256 hash exists in Isar.
     if (pro.primaryPinSlot == null) {
-      final isar = await ref.read(isarProvider.future);
-      final legacy = await isar.blackBoxSettingsDbs.get(1);
+      final db = await ref.read(localStoreProvider).load();
+      final legacy = db.blackBoxSettings;
       if (legacy != null &&
           legacy.passwordHash.isNotEmpty &&
           legacy.passwordHash != 'pbkdf2_v1') {
@@ -1164,8 +926,9 @@ class AppListNotifier extends AsyncNotifier<List<AppInfo>> {
   }
 
   Future<List<AppInfo>> _loadPersistedApps() async {
-    final isar = await ref.read(isarProvider.future);
-    final persisted = await isar.appInfoDbs.where().sortByPosition().findAll();
+    final db = await ref.read(localStoreProvider).load();
+    final persisted = [...db.apps]
+      ..sort((a, b) => a.position.compareTo(b.position));
     return persisted
         .map(
           (row) => appInfoFromDbRow(
@@ -1193,7 +956,7 @@ class AppListNotifier extends AsyncNotifier<List<AppInfo>> {
 
   Future<List<AppInfo>> refreshApps() async {
     try {
-      final isar = await ref.read(isarProvider.future);
+      final store = ref.read(localStoreProvider);
       final service = ref.read(appServiceProvider);
 
       final installedApps = await service.getInstalledApps();
@@ -1206,10 +969,9 @@ class AppListNotifier extends AsyncNotifier<List<AppInfo>> {
       }
       final uniqueInstalledApps = uniqueInstalledByIdentity.values.toList();
 
-      final persisted = await isar.appInfoDbs
-          .where()
-          .sortByPosition()
-          .findAll();
+      final db = await store.load();
+      final persisted = [...db.apps]
+        ..sort((a, b) => a.position.compareTo(b.position));
 
       if (uniqueInstalledApps.isEmpty && persisted.isNotEmpty) {
         final fallback = await _loadPersistedApps();
@@ -1247,18 +1009,15 @@ class AppListNotifier extends AsyncNotifier<List<AppInfo>> {
       }
 
       if (!_matchesPersistedOrderAndNames(persisted, dedupedOrderedApps)) {
-        await isar.writeTxn(() async {
-          await isar.appInfoDbs.clear();
-          for (var i = 0; i < dedupedOrderedApps.length; i++) {
-            final app = dedupedOrderedApps[i];
-            await isar.appInfoDbs.putByPackageName(
+        await store.update('apps', (nextDb) {
+          nextDb.apps = [
+            for (var i = 0; i < dedupedOrderedApps.length; i++)
               AppInfoDb()
-                ..packageName = appIdentityKey(app)
-                ..appName = app.name
-                ..icon = app.icon
+                ..packageName = appIdentityKey(dedupedOrderedApps[i])
+                ..appName = dedupedOrderedApps[i].name
+                ..icon = dedupedOrderedApps[i].icon
                 ..position = i,
-            );
-          }
+          ];
         });
       }
 
@@ -1296,18 +1055,13 @@ class AppListNotifier extends AsyncNotifier<List<AppInfo>> {
 
     state = AsyncValue.data(current);
 
-    final isar = await ref.read(isarProvider.future);
-    await isar.writeTxn(() async {
-      for (var i = 0; i < current.length; i++) {
-        final app = current[i];
-        final db = await isar.appInfoDbs
-            .filter()
-            .packageNameEqualTo(appIdentityKey(app))
-            .findFirst();
-        if (db != null) {
-          db.position = i;
-          await isar.appInfoDbs.put(db);
-        }
+    final order = {
+      for (var i = 0; i < current.length; i++) appIdentityKey(current[i]): i,
+    };
+    await ref.read(localStoreProvider).update('apps', (db) {
+      for (final row in db.apps) {
+        final idx = order[row.packageName];
+        if (idx != null) row.position = idx;
       }
     });
   }
@@ -1326,8 +1080,9 @@ class DockAppsNotifier extends StateNotifier<List<AppInfo?>> {
   final Ref ref;
 
   Future<void> _init() async {
-    final isar = await ref.read(isarProvider.future);
-    final persisted = await isar.dockApps.where().sortByPosition().findAll();
+    final db = await ref.read(localStoreProvider).load();
+    final persisted = [...db.dockApps]
+      ..sort((a, b) => a.position.compareTo(b.position));
     final next = List<AppInfo?>.filled(5, null, growable: false);
     for (final dock in persisted) {
       if (dock.position >= 0 && dock.position < 5) {
@@ -1398,14 +1153,13 @@ class DockAppsNotifier extends StateNotifier<List<AppInfo?>> {
   }
 
   Future<void> _persistState(List<AppInfo?> next) async {
-    final isar = await ref.read(isarProvider.future);
-    await isar.writeTxn(() async {
-      await isar.dockApps.clear();
+    await ref.read(localStoreProvider).update('dockApps', (db) {
       final seenIdentities = <String>{};
+      final items = <DockApp>[];
       for (var i = 0; i < next.length; i++) {
         final app = next[i];
         if (app == null || !seenIdentities.add(appIdentityKey(app))) continue;
-        await isar.dockApps.putByPackageName(
+        items.add(
           DockApp()
             ..packageName = appIdentityKey(app)
             ..appName = app.name
@@ -1413,6 +1167,7 @@ class DockAppsNotifier extends StateNotifier<List<AppInfo?>> {
             ..position = i,
         );
       }
+      db.dockApps = items;
     });
   }
 }
@@ -1462,89 +1217,33 @@ class SettingsNotifier {
 
   final Ref ref;
 
-  Future<void> updateClockStyle(String style) async {
-    final isar = await ref.read(isarProvider.future);
-    await isar.writeTxn(() async {
-      final settings = await isar.settingsDbs.get(1);
-      if (settings != null) {
-        settings.clockStyle = style;
-        await isar.settingsDbs.put(settings);
-      } else {
-        final next = _defaultSettingsDb()..clockStyle = style;
-        await isar.settingsDbs.put(next);
-      }
-    });
-  }
+  Future<void> _update(void Function(SettingsDb s) mutate) =>
+      ref.read(localStoreProvider).update('settings', (db) => mutate(db.settings));
 
-  Future<void> updateShowWeatherWidget(bool enabled) async {
-    final isar = await ref.read(isarProvider.future);
-    await isar.writeTxn(() async {
-      final settings = await isar.settingsDbs.get(1) ?? _defaultSettingsDb();
-      settings.showWeatherWidget = enabled;
-      await isar.settingsDbs.put(settings);
-    });
-  }
+  Future<void> updateClockStyle(String style) =>
+      _update((s) => s.clockStyle = style);
 
-  Future<void> updateFontScale(double scale) async {
-    final isar = await ref.read(isarProvider.future);
-    await isar.writeTxn(() async {
-      final settings = await isar.settingsDbs.get(1) ?? _defaultSettingsDb();
-      settings.fontScaleFactor = scale;
-      await isar.settingsDbs.put(settings);
-    });
-  }
+  Future<void> updateShowWeatherWidget(bool enabled) =>
+      _update((s) => s.showWeatherWidget = enabled);
 
-  Future<void> updateClockSpacing(double spacing) async {
-    final isar = await ref.read(isarProvider.future);
-    await isar.writeTxn(() async {
-      final settings = await isar.settingsDbs.get(1) ?? _defaultSettingsDb();
-      settings.clockSpacing = spacing;
-      await isar.settingsDbs.put(settings);
-    });
-  }
+  Future<void> updateFontScale(double scale) =>
+      _update((s) => s.fontScaleFactor = scale);
 
-  Future<void> updateFavoritesSpacing(double spacing) async {
-    final isar = await ref.read(isarProvider.future);
-    await isar.writeTxn(() async {
-      final settings = await isar.settingsDbs.get(1) ?? _defaultSettingsDb();
-      settings.favoritesSpacing = spacing;
-      await isar.settingsDbs.put(settings);
-    });
-  }
+  Future<void> updateClockSpacing(double spacing) =>
+      _update((s) => s.clockSpacing = spacing);
 
-  Future<void> updateSidebarSpacing(double spacing) async {
-    final isar = await ref.read(isarProvider.future);
-    await isar.writeTxn(() async {
-      final settings = await isar.settingsDbs.get(1) ?? _defaultSettingsDb();
-      settings.sidebarSpacing = spacing;
-      await isar.settingsDbs.put(settings);
-    });
-  }
+  Future<void> updateFavoritesSpacing(double spacing) =>
+      _update((s) => s.favoritesSpacing = spacing);
 
-  Future<void> updateSidebarHorizontalOffset(double offset) async {
-    final isar = await ref.read(isarProvider.future);
-    await isar.writeTxn(() async {
-      final settings = await isar.settingsDbs.get(1) ?? _defaultSettingsDb();
-      settings.sidebarHorizontalOffset = offset;
-      await isar.settingsDbs.put(settings);
-    });
-  }
+  Future<void> updateSidebarSpacing(double spacing) =>
+      _update((s) => s.sidebarSpacing = spacing);
 
-  Future<void> setLeftWidgetSlot(int? widgetId) async {
-    final isar = await ref.read(isarProvider.future);
-    await isar.writeTxn(() async {
-      final settings = await isar.settingsDbs.get(1) ?? _defaultSettingsDb();
-      settings.leftWidgetSlotId = widgetId;
-      await isar.settingsDbs.put(settings);
-    });
-  }
+  Future<void> updateSidebarHorizontalOffset(double offset) =>
+      _update((s) => s.sidebarHorizontalOffset = offset);
 
-  Future<void> setRightWidgetSlot(int? widgetId) async {
-    final isar = await ref.read(isarProvider.future);
-    await isar.writeTxn(() async {
-      final settings = await isar.settingsDbs.get(1) ?? _defaultSettingsDb();
-      settings.rightWidgetSlotId = widgetId;
-      await isar.settingsDbs.put(settings);
-    });
-  }
+  Future<void> setLeftWidgetSlot(int? widgetId) =>
+      _update((s) => s.leftWidgetSlotId = widgetId);
+
+  Future<void> setRightWidgetSlot(int? widgetId) =>
+      _update((s) => s.rightWidgetSlotId = widgetId);
 }

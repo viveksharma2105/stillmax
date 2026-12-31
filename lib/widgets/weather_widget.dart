@@ -68,7 +68,7 @@ LatLng? _cachedLocation;
 final weatherInfoProvider = StreamProvider.autoDispose<WeatherInfo?>((
   ref,
 ) async* {
-  final isar = await ref.watch(isarProvider.future);
+  final store = ref.watch(localStoreProvider);
   final appService = ref.watch(appServiceProvider);
 
   var disposed = false;
@@ -77,7 +77,7 @@ final weatherInfoProvider = StreamProvider.autoDispose<WeatherInfo?>((
   });
 
   WeatherInfo? latest;
-  final cached = await isar.weatherCacheDbs.get(1);
+  final cached = (await store.load()).weatherCache;
   if (cached != null) {
     latest = WeatherInfo(
       city: cached.city,
@@ -98,16 +98,14 @@ final weatherInfoProvider = StreamProvider.autoDispose<WeatherInfo?>((
       final fresh = await _fetchWeatherInfo(appService);
       if (disposed) break;
       if (fresh != null) {
-        await isar.writeTxn(() async {
-          await isar.weatherCacheDbs.put(
-            WeatherCacheDb()
-              ..id = 1
-              ..city = fresh.city
-              ..temperature = fresh.temperatureC
-              ..condition = fresh.condition
-              ..conditionCode = fresh.conditionCode
-              ..lastFetched = fresh.lastFetched,
-          );
+        await store.update('weatherCache', (db) {
+          db.weatherCache = WeatherCacheDb()
+            ..id = 1
+            ..city = fresh.city
+            ..temperature = fresh.temperatureC
+            ..condition = fresh.condition
+            ..conditionCode = fresh.conditionCode
+            ..lastFetched = fresh.lastFetched;
         });
         latest = fresh;
         success = true;

@@ -10,10 +10,6 @@
 -keep class com.stillmax.StillmaxNotificationListenerService { *; }
 -keep class com.stillmax.StillmaxDeviceAdminReceiver { *; }
 
-# Isar native library bindings
--keep class dev.isar.** { *; }
--dontwarn dev.isar.**
-
 # Silence optional Play Core deferred-component warnings in Flutter release R8
 -dontwarn com.google.android.play.core.splitcompat.**
 -dontwarn com.google.android.play.core.splitinstall.**
