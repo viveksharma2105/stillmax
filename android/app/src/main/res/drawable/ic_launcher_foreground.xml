@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="512"
@@ -10,66 +9,37 @@
         android:pivotY="256"
         android:scaleX="0.86"
         android:scaleY="0.86"
-        android:translateX="-4"
         android:translateY="6">
-        <!-- Back card (rotated +9 deg) -->
-        <group
-            android:pivotX="278"
-            android:pivotY="208"
-            android:rotation="9">
-            <path
-                android:fillColor="#CBD5E1"
-                android:pathData="M206,128 H350 A34,34 0 0 1 384,162 V254 A34,34 0 0 1 350,288 H206 A34,34 0 0 1 172,254 V162 A34,34 0 0 1 206,128 Z" />
-        </group>
+        <!-- Warm terracotta home arch -->
+        <path
+            android:fillColor="#E07A5F"
+            android:pathData="M236,128 Q256,112 276,128 L374,208 Q390,222 390,244 V290 Q390,310 370,310 H142 Q122,310 122,290 V244 Q122,222 138,208 Z" />
 
-        <!-- Middle accent card (rotated -4 deg) -->
-        <group
-            android:pivotX="260"
-            android:pivotY="252"
-            android:rotation="-4">
-            <path android:pathData="M186,164 H334 A38,38 0 0 1 372,202 V302 A38,38 0 0 1 334,340 H186 A38,38 0 0 1 148,302 V202 A38,38 0 0 1 186,164 Z">
-                <aapt:attr name="android:fillColor">
-                    <gradient
-                        android:endColor="#3730A3"
-                        android:endX="372"
-                        android:endY="340"
-                        android:startColor="#6366F1"
-                        android:startX="148"
-                        android:startY="164"
-                        android:type="linear" />
-                </aapt:attr>
-            </path>
-        </group>
+        <!-- Inner calm rising sun cutout matching background -->
+        <path
+            android:fillColor="#FDF2E6"
+            android:pathData="M256,188 A56,56 0 1 1 255.9,188 Z" />
 
-        <!-- Front obsidian launcher card -->
+        <!-- Warm amber sun / stillness dot -->
         <path
-            android:fillColor="#111827"
-            android:pathData="M168,216 H344 A40,40 0 0 1 384,256 V344 A40,40 0 0 1 344,384 H168 A40,40 0 0 1 128,344 V256 A40,40 0 0 1 168,216 Z" />
+            android:fillColor="#F2B880"
+            android:pathData="M256,224 A28,28 0 1 1 255.9,224 Z" />
 
-        <!-- Header bar -->
+        <!-- Grounded espresso launcher dock pill -->
         <path
-            android:fillColor="#F8FAFC"
-            android:pathData="M172,256 H276 A12,12 0 0 1 288,268 A12,12 0 0 1 276,280 H172 A12,12 0 0 1 160,268 A12,12 0 0 1 172,256 Z" />
+            android:fillColor="#3D2C2E"
+            android:pathData="M164,330 H348 A26,26 0 0 1 374,356 A26,26 0 0 1 348,382 H164 A26,26 0 0 1 138,356 A26,26 0 0 1 164,330 Z" />
 
-        <!-- Secondary bar -->
+        <!-- Subtle dock app indicators -->
         <path
-            android:fillColor="#94A3B8"
-            android:pathData="M169,298 H235 A9,9 0 0 1 244,307 A9,9 0 0 1 235,316 H169 A9,9 0 0 1 160,307 A9,9 0 0 1 169,298 Z" />
-
-        <!-- Accent dot -->
+            android:fillAlpha="0.5"
+            android:fillColor="#FDF2E6"
+            android:pathData="M196,346 A10,10 0 1 1 195.9,346 Z" />
         <path
-            android:fillColor="#38BDF8"
-            android:pathData="M332,250 A18,18 0 1 1 331.9,250 Z" />
-
-        <!-- Carousel indicator dots -->
+            android:fillColor="#FDF2E6"
+            android:pathData="M236,346 H276 A10,10 0 0 1 286,356 A10,10 0 0 1 276,366 H236 A10,10 0 0 1 226,356 A10,10 0 0 1 236,346 Z" />
         <path
-            android:fillColor="#64748B"
-            android:pathData="M240,344 A6,6 0 1 1 239.9,344 Z" />
-        <path
-            android:fillColor="#F8FAFC"
-            android:pathData="M256,344 A6,6 0 1 1 255.9,344 Z" />
-        <path
-            android:fillColor="#64748B"
-            android:pathData="M272,344 A6,6 0 1 1 271.9,344 Z" />
+            android:fillColor="#E07A5F"
+            android:pathData="M316,346 A10,10 0 1 1 315.9,346 Z" />
     </group>
 </vector>

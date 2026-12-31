@@ -9,19 +9,14 @@
         android:pivotY="256"
         android:scaleX="0.86"
         android:scaleY="0.86"
-        android:translateX="-4"
         android:translateY="6">
-        <group
-            android:pivotX="260"
-            android:pivotY="252"
-            android:rotation="-4">
-            <path
-                android:fillAlpha="0.45"
-                android:fillColor="#000000"
-                android:pathData="M186,164 H334 A38,38 0 0 1 372,202 V302 A38,38 0 0 1 334,340 H186 A38,38 0 0 1 148,302 V202 A38,38 0 0 1 186,164 Z" />
-        </group>
         <path
             android:fillColor="#000000"
-            android:pathData="M168,216 H344 A40,40 0 0 1 384,256 V344 A40,40 0 0 1 344,384 H168 A40,40 0 0 1 128,344 V256 A40,40 0 0 1 168,216 Z" />
+            android:fillType="evenOdd"
+            android:pathData="M236,128 Q256,112 276,128 L374,208 Q390,222 390,244 V290 Q390,310 370,310 H142 Q122,310 122,290 V244 Q122,222 138,208 Z M256,188 A56,56 0 1 1 255.9,188 Z" />
+        <path
+            android:fillAlpha="0.65"
+            android:fillColor="#000000"
+            android:pathData="M164,330 H348 A26,26 0 0 1 374,356 A26,26 0 0 1 348,382 H164 A26,26 0 0 1 138,356 A26,26 0 0 1 164,330 Z" />
     </group>
 </vector>
