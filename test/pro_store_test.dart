@@ -14,6 +14,7 @@ void main() {
         frictionPackages: {'com.video.app'},
         frictionThreshold: 4,
         reducedBlurMode: true,
+        themeMode: 'amoled',
         primaryPinSlot: const PinSlot(
           saltBase64: 'c2FsdA==',
           hashBase64: 'aGFzaA==',
@@ -40,6 +41,9 @@ void main() {
       expect(restored.frictionPackages, {'com.video.app'});
       expect(restored.frictionThreshold, 4);
       expect(restored.reducedBlurMode, isTrue);
+      expect(restored.themeMode, 'amoled');
+      expect(ProConfig.fromJson({'themeMode': 'invalid'}).themeMode, 'dark');
+      expect(ProConfig.fromJson({'themeMode': 'light'}).themeMode, 'light');
       // Vault slot remains preserved.
       expect(restored.primaryPinSlot!.saltBase64, 'a2VlcA==');
     });

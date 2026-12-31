@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'screens/home_screen.dart';
 import 'screens/onboarding_screen.dart';
 import 'state/app_list_provider.dart';
+import 'state/pro_providers.dart';
 import 'theme/app_theme.dart';
 
 Future<void> _logErrorToFile(String message) async {
@@ -59,12 +60,27 @@ class StillmaxApp extends StatelessWidget {
       builder: (context, ref, _) {
         final scale =
             ref.watch(settingsProvider).valueOrNull?.fontScaleFactor ?? 1.0;
+        final themeMode = parseStillmaxThemeMode(
+          ref.watch(
+            proConfigProvider.select((v) => v.valueOrNull?.themeMode),
+          ),
+        );
+        final isLight = themeMode == StillmaxThemeMode.light;
+        SystemChrome.setSystemUIOverlayStyle(
+          SystemUiOverlayStyle(
+            statusBarColor: Colors.transparent,
+            statusBarIconBrightness:
+                isLight ? Brightness.dark : Brightness.light,
+            systemNavigationBarIconBrightness:
+                isLight ? Brightness.dark : Brightness.light,
+          ),
+        );
         final hasOnboarded =
             ref.watch(onboardingProvider).valueOrNull?.hasOnboarded ?? false;
         return MaterialApp(
           title: 'Stillmax',
           debugShowCheckedModeBanner: false,
-          theme: buildAppTheme(fontScaleFactor: scale),
+          theme: buildAppTheme(fontScaleFactor: scale, mode: themeMode),
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(
               context,

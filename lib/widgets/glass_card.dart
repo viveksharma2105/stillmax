@@ -37,12 +37,19 @@ class GlassCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isLight = Theme.of(context).brightness == Brightness.light;
     final effectiveBorderRadius =
         borderRadius ?? BorderRadius.circular(AppRadius.lg);
     final effectiveBackgroundColor =
-        backgroundColor ?? AppColors.glassDark; // rgba(19,19,24,0.7)
+        backgroundColor ??
+        (isLight
+            ? Colors.white.withValues(alpha: 0.72)
+            : AppColors.glassDark);
     final effectiveBorderColor =
-        borderColor ?? Colors.white.withValues(alpha: 0.14);
+        borderColor ??
+        (isLight
+            ? Colors.black.withValues(alpha: 0.08)
+            : Colors.white.withValues(alpha: 0.14));
     final sigma = reducedBlur ? 0.0 : blurIntensity;
 
     final tint = accentTint;
@@ -55,12 +62,16 @@ class GlassCard extends StatelessWidget {
               end: Alignment.bottomRight,
               colors: [
                 Color.alphaBlend(
-                  (tint ?? Colors.white).withValues(alpha: 0.09),
+                  (tint ?? (isLight ? Colors.white : Colors.white)).withValues(
+                    alpha: isLight ? 0.12 : 0.09,
+                  ),
                   effectiveBackgroundColor,
                 ),
                 effectiveBackgroundColor,
                 Color.alphaBlend(
-                  Colors.white.withValues(alpha: 0.02),
+                  (isLight ? Colors.black : Colors.white).withValues(
+                    alpha: isLight ? 0.02 : 0.02,
+                  ),
                   effectiveBackgroundColor,
                 ),
               ],
@@ -70,9 +81,9 @@ class GlassCard extends StatelessWidget {
       color: enableSpecularRim ? null : effectiveBackgroundColor,
       boxShadow: [
         BoxShadow(
-          color: Colors.black.withValues(alpha: 0.28),
-          blurRadius: 24,
-          offset: const Offset(0, 10),
+          color: Colors.black.withValues(alpha: isLight ? 0.08 : 0.28),
+          blurRadius: isLight ? 20 : 24,
+          offset: Offset(0, isLight ? 6 : 10),
         ),
       ],
     );
@@ -282,16 +293,17 @@ class _LiquidAuroraBackgroundState extends State<LiquidAuroraBackground>
 
   @override
   Widget build(BuildContext context) {
-    if (widget.opacity <= 0.01) {
-      return const ColoredBox(color: AppColors.surfaceContainerLowest);
+    final baseBg = Theme.of(context).scaffoldBackgroundColor;
+    final isLight = Theme.of(context).brightness == Brightness.light;
+    final effectiveOpacity = widget.opacity * (isLight ? 0.55 : 1.0);
+    if (effectiveOpacity <= 0.01) {
+      return ColoredBox(color: baseBg);
     }
 
     return RepaintBoundary(
       child: IgnorePointer(
         child: ColoredBox(
-          color: widget.opacity >= 0.99
-              ? AppColors.surfaceContainerLowest
-              : Colors.transparent,
+          color: widget.opacity >= 0.99 ? baseBg : Colors.transparent,
           child: AnimatedBuilder(
             animation: _controller,
             builder: (context, child) {
@@ -312,7 +324,7 @@ class _LiquidAuroraBackgroundState extends State<LiquidAuroraBackground>
                   painter: _AuroraPainter(
                     primary: widget.primary,
                     secondary: widget.secondary,
-                    opacity: widget.opacity,
+                    opacity: effectiveOpacity,
                   ),
                   size: Size.infinite,
                 ),

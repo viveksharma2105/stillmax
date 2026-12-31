@@ -128,6 +128,11 @@ class ProConfigNotifier extends AsyncNotifier<ProConfig> {
     await _commit(current.copyWith(weatherStyle: style));
   }
 
+  Future<void> setThemeMode(StillmaxThemeMode mode) async {
+    final current = await _current();
+    await _commit(current.copyWith(themeMode: mode.name));
+  }
+
   Future<void> cycleFocusMode() async {
     final current = await _current();
     await _commit(current.copyWith(focusMode: current.focusMode.next));

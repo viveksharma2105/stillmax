@@ -21,6 +21,7 @@ class ProConfig {
     this.ambientAuroraEnabled = true,
     this.biometricUnlockEnabled = true,
     this.weatherStyle = 'glass_card',
+    this.themeMode = 'dark',
     this.focusMode = FocusMode.all,
     this.distractionPackages = const <String>{},
     this.frictionPackages = const <String>{},
@@ -43,6 +44,7 @@ class ProConfig {
   final bool ambientAuroraEnabled;
   final bool biometricUnlockEnabled;
   final String weatherStyle;
+  final String themeMode;
   final FocusMode focusMode;
   final Set<String> distractionPackages;
   final Set<String> frictionPackages;
@@ -68,6 +70,7 @@ class ProConfig {
     bool? ambientAuroraEnabled,
     bool? biometricUnlockEnabled,
     String? weatherStyle,
+    String? themeMode,
     FocusMode? focusMode,
     Set<String>? distractionPackages,
     Set<String>? frictionPackages,
@@ -94,6 +97,7 @@ class ProConfig {
       biometricUnlockEnabled:
           biometricUnlockEnabled ?? this.biometricUnlockEnabled,
       weatherStyle: weatherStyle ?? this.weatherStyle,
+      themeMode: themeMode ?? this.themeMode,
       focusMode: focusMode ?? this.focusMode,
       distractionPackages: distractionPackages ?? this.distractionPackages,
       frictionPackages: frictionPackages ?? this.frictionPackages,
@@ -123,6 +127,7 @@ class ProConfig {
     'ambientAuroraEnabled': ambientAuroraEnabled,
     'biometricUnlockEnabled': biometricUnlockEnabled,
     'weatherStyle': weatherStyle,
+    'themeMode': themeMode,
     'focusMode': focusMode.name,
     'distractionPackages': distractionPackages.toList()..sort(),
     'frictionPackages': frictionPackages.toList()..sort(),
@@ -214,6 +219,11 @@ class ProConfig {
       weatherStyle: json['weatherStyle']?.toString().isNotEmpty == true
           ? json['weatherStyle'].toString()
           : 'glass_card',
+      themeMode: switch (json['themeMode']?.toString()) {
+        'light' => 'light',
+        'amoled' => 'amoled',
+        _ => 'dark',
+      },
       focusMode: parseMode(json['focusMode']?.toString()),
       distractionPackages: parseSet(json['distractionPackages']),
       frictionPackages: parseSet(json['frictionPackages']),
@@ -247,6 +257,8 @@ class ProConfig {
       gestureOrbEnabled: imported.gestureOrbEnabled,
       ambientAuroraEnabled: imported.ambientAuroraEnabled,
       biometricUnlockEnabled: imported.biometricUnlockEnabled,
+      weatherStyle: imported.weatherStyle,
+      themeMode: imported.themeMode,
       focusMode: imported.focusMode,
       distractionPackages: imported.distractionPackages,
       frictionPackages: imported.frictionPackages,

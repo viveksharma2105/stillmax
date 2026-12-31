@@ -332,19 +332,23 @@ class _AlphabetSidebarState extends State<AlphabetSidebar> {
                             height: 44,
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
-                              color: const Color(
-                                0xFF1C1C1E,
-                              ).withValues(alpha: 0.9),
+                              color: (Theme.of(context).brightness == Brightness.light
+                                      ? Colors.white
+                                      : const Color(0xFF1C1C1E))
+                                  .withValues(alpha: 0.92),
                               border: Border.all(
-                                color: Colors.white.withValues(alpha: 0.15),
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurface
+                                    .withValues(alpha: 0.15),
                               ),
                             ),
                             alignment: Alignment.center,
                             child: _activeLetter == '#'
-                                ? const Icon(
+                                ? Icon(
                                     Icons.settings_rounded,
                                     size: 20,
-                                    color: Colors.white,
+                                    color: Theme.of(context).colorScheme.onSurface,
                                   )
                                 : Text(
                                     _activeLetter ?? '',
@@ -352,8 +356,8 @@ class _AlphabetSidebarState extends State<AlphabetSidebar> {
                                       fontSize: 18,
                                       fontWeight: FontWeight.w700,
                                       color: _activeLetter == '★'
-                                          ? AppColors.secondary
-                                          : Colors.white,
+                                          ? Theme.of(context).colorScheme.secondary
+                                          : Theme.of(context).colorScheme.onSurface,
                                     ),
                                   ),
                           ),
@@ -415,6 +419,7 @@ class _AlphabetSidebarState extends State<AlphabetSidebar> {
 
     final fontSize = baseFontSize * scaleFactor;
 
+    final cs = Theme.of(context).colorScheme;
     return Transform.translate(
       offset: Offset(offsetX, 0),
       child: Transform.scale(
@@ -425,15 +430,13 @@ class _AlphabetSidebarState extends State<AlphabetSidebar> {
               ? Icon(
                   Icons.settings_rounded,
                   size: (15 * scaleFactor).clamp(11.0, 16.0),
-                  color: isActive ? AppColors.secondary : Colors.white,
+                  color: isActive ? cs.secondary : cs.onSurface,
                 )
               : Text(
                   letter,
                   style: TextStyle(
                     fontSize: fontSize,
-                    color: (isStar || isActive)
-                        ? AppColors.secondary
-                        : Colors.white,
+                    color: (isStar || isActive) ? cs.secondary : cs.onSurface,
                     fontWeight: isActive ? FontWeight.w800 : FontWeight.w700,
                   ),
                 ),

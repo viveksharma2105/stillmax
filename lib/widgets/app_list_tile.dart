@@ -156,14 +156,15 @@ class AppListTile extends ConsumerWidget {
       }
     }
 
+    final onSurface = Theme.of(context).colorScheme.onSurface;
     return RepaintBoundary(
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onLongPressStart: (details) => unawaited(openMenu(details)),
         child: InkWell(
           onTap: () => unawaited(launch()),
-          splashColor: Colors.white.withValues(alpha: 0.08),
-          highlightColor: Colors.white.withValues(alpha: 0.04),
+          splashColor: onSurface.withValues(alpha: 0.08),
+          highlightColor: onSurface.withValues(alpha: 0.04),
           borderRadius: BorderRadius.circular(14),
           child: SizedBox(
             height: 64,
@@ -176,10 +177,10 @@ class AppListTile extends ConsumerWidget {
                   Expanded(
                     child: Text(
                       app.name,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w400,
-                        color: Colors.white,
+                        color: onSurface,
                         letterSpacing: 0.1,
                       ),
                       overflow: TextOverflow.ellipsis,

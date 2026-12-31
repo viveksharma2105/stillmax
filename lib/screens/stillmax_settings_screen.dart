@@ -67,18 +67,19 @@ class _StillmaxSettingsScreenState
     required String content,
     required String confirmLabel,
   }) {
+    final cs = Theme.of(context).colorScheme;
     return showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: AppColors.surfaceContainer,
+        backgroundColor: cs.surface,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(24),
-          side: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
+          side: BorderSide(color: cs.onSurface.withValues(alpha: 0.12)),
         ),
         title: Text(title),
         content: Text(
           content,
-          style: TextStyle(color: AppColors.onSurfaceVariant),
+          style: TextStyle(color: cs.onSurfaceVariant),
         ),
         actions: [
           TextButton(
@@ -278,75 +279,78 @@ class _StillmaxSettingsScreenState
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
-      builder: (context) => ClipRRect(
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-          child: Container(
-            decoration: BoxDecoration(
-              color: AppColors.surfaceContainer.withValues(alpha: 0.86),
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(28),
+      builder: (context) {
+        final cs = Theme.of(context).colorScheme;
+        return ClipRRect(
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+            child: Container(
+              decoration: BoxDecoration(
+                color: cs.surface.withValues(alpha: 0.90),
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(28),
+                ),
+                border: Border.all(color: cs.onSurface.withValues(alpha: 0.14)),
               ),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
-            ),
-            child: SafeArea(
-              top: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 38,
-                      height: 4,
-                      margin: const EdgeInsets.only(bottom: 12),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.28),
-                        borderRadius: BorderRadius.circular(99),
+              child: SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 38,
+                        height: 4,
+                        margin: const EdgeInsets.only(bottom: 12),
+                        decoration: BoxDecoration(
+                          color: cs.onSurface.withValues(alpha: 0.25),
+                          borderRadius: BorderRadius.circular(99),
+                        ),
                       ),
-                    ),
-                    ListTile(
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      leading: const Icon(Icons.lock_open_rounded),
-                      title: const Text('Open Black Box'),
-                      onTap: () {
-                        Navigator.pop(context);
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => const BlackBoxPasswordScreen(
-                              mode: BlackBoxMode.verify,
+                      ListTile(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        leading: const Icon(Icons.lock_open_rounded),
+                        title: const Text('Open Black Box'),
+                        onTap: () {
+                          Navigator.pop(context);
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => const BlackBoxPasswordScreen(
+                                mode: BlackBoxMode.verify,
+                              ),
                             ),
-                          ),
-                        );
-                      },
-                    ),
-                    ListTile(
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
+                          );
+                        },
                       ),
-                      leading: const Icon(Icons.password_rounded),
-                      title: const Text('Change PIN'),
-                      onTap: () {
-                        Navigator.pop(context);
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => const BlackBoxPasswordScreen(
-                              mode: BlackBoxMode.change,
+                      ListTile(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        leading: const Icon(Icons.password_rounded),
+                        title: const Text('Change PIN'),
+                        onTap: () {
+                          Navigator.pop(context);
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => const BlackBoxPasswordScreen(
+                                mode: BlackBoxMode.change,
+                              ),
                             ),
-                          ),
-                        );
-                      },
-                    ),
-                  ],
+                          );
+                        },
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -354,7 +358,13 @@ class _StillmaxSettingsScreenState
   Widget build(BuildContext context) {
     final settings = ref.watch(settingsProvider).valueOrNull;
     final pro = ref.watch(proConfigProvider).valueOrNull;
-    final accent = ref.watch(accentPaletteProvider);
+    final themeMode = parseStillmaxThemeMode(pro?.themeMode);
+    final isLight = themeMode == StillmaxThemeMode.light;
+    final isAmoled = themeMode == StillmaxThemeMode.amoled;
+    final cs = Theme.of(context).colorScheme;
+    final accentRaw = ref.watch(accentPaletteProvider);
+    final accentPrimary = isLight ? cs.primary : accentRaw.primary;
+    final accentSecondary = isLight ? cs.secondary : accentRaw.secondary;
     final scale = settings?.fontScaleFactor ?? 1.0;
     final clockStyle = settings?.clockStyle ?? 'digital';
     final showWeatherWidget = settings?.showWeatherWidget ?? true;
@@ -371,15 +381,18 @@ class _StillmaxSettingsScreenState
         : (scale - 1.15).abs() < 0.05
             ? 1.15
             : 1.0;
+    final scaffoldBg = Theme.of(context).scaffoldBackgroundColor;
 
     return Scaffold(
-      backgroundColor: AppColors.surfaceContainerLowest,
+      backgroundColor: scaffoldBg,
       body: Stack(
         children: [
           LiquidAuroraBackground(
-            primary: accent.primary,
-            secondary: accent.secondary,
-            opacity: (pro?.ambientAuroraEnabled ?? true) ? 0.62 : 0.0,
+            primary: accentPrimary,
+            secondary: accentSecondary,
+            opacity: isAmoled
+                ? 0.0
+                : ((pro?.ambientAuroraEnabled ?? true) ? 0.62 : 0.0),
           ),
           SafeArea(
             child: ScrollConfiguration(
@@ -396,12 +409,10 @@ class _StillmaxSettingsScreenState
                         filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
                         child: DecoratedBox(
                           decoration: BoxDecoration(
-                            color: AppColors.surfaceContainerLowest.withValues(
-                              alpha: 0.62,
-                            ),
+                            color: scaffoldBg.withValues(alpha: 0.72),
                             border: Border(
                               bottom: BorderSide(
-                                color: Colors.white.withValues(alpha: 0.06),
+                                color: cs.onSurface.withValues(alpha: 0.08),
                               ),
                             ),
                           ),
@@ -412,8 +423,8 @@ class _StillmaxSettingsScreenState
                       padding: const EdgeInsets.only(left: 10),
                       child: IconButton.filledTonal(
                         style: IconButton.styleFrom(
-                          backgroundColor: Colors.white.withValues(alpha: 0.08),
-                          foregroundColor: Colors.white,
+                          backgroundColor: cs.onSurface.withValues(alpha: 0.08),
+                          foregroundColor: cs.onSurface,
                         ),
                         icon: const Icon(Icons.arrow_back_rounded, size: 20),
                         onPressed: () => Navigator.of(context).pop(),
@@ -422,7 +433,7 @@ class _StillmaxSettingsScreenState
                     title: Text(
                       'Stillmax Settings',
                       style: AppTypography.headlineSmall.copyWith(
-                        color: Colors.white,
+                        color: cs.onSurface,
                         letterSpacing: -0.2,
                       ),
                     ),
@@ -438,9 +449,9 @@ class _StillmaxSettingsScreenState
                           subtitle: 'Pin quick-launch apps to the home list',
                           trailing: _CountBadge(
                             text: '${starredApps.length}/$kMaxStarredApps',
-                            accent: accent.secondary,
+                            accent: accentSecondary,
                           ),
-                          accent: accent.primary,
+                          accent: accentPrimary,
                           scale: scale,
                           children: [
                             if (starredApps.isEmpty)
@@ -490,7 +501,7 @@ class _StillmaxSettingsScreenState
                           title: 'Wallpaper',
                           subtitle:
                               'Override locally or follow Android wallpaper',
-                          accent: accent.secondary,
+                          accent: accentSecondary,
                           scale: scale,
                           children: [
                             _WallpaperPreview(scale: scale),
@@ -541,12 +552,12 @@ class _StillmaxSettingsScreenState
                           icon: Icons.dashboard_customize_rounded,
                           title: 'Home & Header',
                           subtitle: 'Spacing, weather, and right header widget',
-                          accent: accent.primary,
+                          accent: accentPrimary,
                           scale: scale,
                           children: [
                             _GlassActionTile(
                               icon: Icons.tune_rounded,
-                              accent: accent.primary,
+                              accent: accentPrimary,
                               title: 'Adjust Layout Spacing',
                               subtitle: 'Fine-tune home screen section gaps',
                               scale: scale,
@@ -559,7 +570,7 @@ class _StillmaxSettingsScreenState
                             _GlassDivider(),
                             _GlassActionTile(
                               icon: Icons.wb_sunny_rounded,
-                              accent: accent.secondary,
+                              accent: accentSecondary,
                               title: 'Weather widget',
                               subtitle: showWeatherWidget
                                   ? 'Shown in header (double-tap to switch style)'
@@ -570,7 +581,7 @@ class _StillmaxSettingsScreenState
                                 onChanged: (value) => unawaited(
                                   _updateShowWeatherWidget(value),
                                 ),
-                                activeThumbColor: accent.secondary,
+                                activeThumbColor: accentSecondary,
                               ),
                             ),
                             _GlassDivider(),
@@ -589,18 +600,98 @@ class _StillmaxSettingsScreenState
                         ),
                         const SizedBox(height: 16),
 
-                        // Appearance: Clock Style, Icon Theme, Font Size
+                        // Appearance: Theme, Clock Style, Icon Theme, Font Size
                         _GlassSection(
                           icon: Icons.palette_rounded,
                           title: 'Appearance',
-                          subtitle: 'Clock, icon packs, and text scale',
-                          accent: accent.secondary,
+                          subtitle: 'Theme, clock, icon packs, and text scale',
+                          accent: accentSecondary,
                           scale: scale,
                           children: [
                             Text(
+                              'Theme',
+                              style: AppTypography.labelMedium.copyWith(
+                                color: cs.onSurfaceVariant,
+                                letterSpacing: 0.6,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            SizedBox(
+                              width: double.infinity,
+                              child: SegmentedButton<StillmaxThemeMode>(
+                                showSelectedIcon: false,
+                                style: ButtonStyle(
+                                  side: WidgetStatePropertyAll(
+                                    BorderSide(
+                                      color: cs.onSurface.withValues(
+                                        alpha: 0.14,
+                                      ),
+                                    ),
+                                  ),
+                                  backgroundColor:
+                                      WidgetStateProperty.resolveWith((states) {
+                                        if (states.contains(
+                                          WidgetState.selected,
+                                        )) {
+                                          return accentSecondary.withValues(
+                                            alpha: isLight ? 0.16 : 0.24,
+                                          );
+                                        }
+                                        return cs.onSurface.withValues(
+                                          alpha: 0.04,
+                                        );
+                                      }),
+                                  foregroundColor:
+                                      WidgetStateProperty.resolveWith((states) {
+                                        if (states.contains(
+                                          WidgetState.selected,
+                                        )) {
+                                          return isLight
+                                              ? accentSecondary
+                                              : Colors.white;
+                                        }
+                                        return cs.onSurfaceVariant;
+                                      }),
+                                ),
+                                segments: const [
+                                  ButtonSegment(
+                                    value: StillmaxThemeMode.light,
+                                    icon: Icon(Icons.light_mode_rounded, size: 16),
+                                    label: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text('Light'),
+                                    ),
+                                  ),
+                                  ButtonSegment(
+                                    value: StillmaxThemeMode.dark,
+                                    icon: Icon(Icons.dark_mode_rounded, size: 16),
+                                    label: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text('Dark'),
+                                    ),
+                                  ),
+                                  ButtonSegment(
+                                    value: StillmaxThemeMode.amoled,
+                                    icon: Icon(Icons.contrast_rounded, size: 16),
+                                    label: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text('AMOLED'),
+                                    ),
+                                  ),
+                                ],
+                                selected: {themeMode},
+                                onSelectionChanged: (sel) => unawaited(
+                                  ref
+                                      .read(proConfigProvider.notifier)
+                                      .setThemeMode(sel.first),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 18),
+                            Text(
                               'Clock style',
                               style: AppTypography.labelMedium.copyWith(
-                                color: Colors.white70,
+                                color: cs.onSurfaceVariant,
                                 letterSpacing: 0.6,
                               ),
                             ),
@@ -609,7 +700,9 @@ class _StillmaxSettingsScreenState
                               'Double-tap the home clock to cycle themes.',
                               style: TextStyle(
                                 fontSize: 11.5 * scale,
-                                color: Colors.white.withValues(alpha: 0.5),
+                                color: cs.onSurfaceVariant.withValues(
+                                  alpha: 0.78,
+                                ),
                               ),
                             ),
                             const SizedBox(height: 10),
@@ -623,22 +716,24 @@ class _StillmaxSettingsScreenState
                                     selected: clockStyle == style.id,
                                     onSelected: (_) =>
                                         unawaited(_updateClockStyle(style.id)),
-                                    selectedColor: accent.secondary.withValues(
-                                      alpha: 0.22,
+                                    selectedColor: accentSecondary.withValues(
+                                      alpha: isLight ? 0.16 : 0.22,
                                     ),
-                                    backgroundColor: Colors.white.withValues(
+                                    backgroundColor: cs.onSurface.withValues(
                                       alpha: 0.05,
                                     ),
                                     labelStyle: TextStyle(
                                       color: clockStyle == style.id
-                                          ? accent.secondary
-                                          : Colors.white70,
+                                          ? accentSecondary
+                                          : cs.onSurfaceVariant,
                                       fontWeight: FontWeight.w600,
                                     ),
                                     side: BorderSide(
                                       color: clockStyle == style.id
-                                          ? accent.secondary
-                                          : Colors.white.withValues(alpha: 0.14),
+                                          ? accentSecondary
+                                          : cs.onSurface.withValues(
+                                              alpha: 0.14,
+                                            ),
                                     ),
                                     shape: RoundedRectangleBorder(
                                       borderRadius: BorderRadius.circular(12),
@@ -650,7 +745,7 @@ class _StillmaxSettingsScreenState
                             Text(
                               'Icon theme',
                               style: AppTypography.labelMedium.copyWith(
-                                color: Colors.white70,
+                                color: cs.onSurfaceVariant,
                                 letterSpacing: 0.6,
                               ),
                             ),
@@ -667,7 +762,7 @@ class _StillmaxSettingsScreenState
                                   _IconThemeCard(
                                     theme: theme,
                                     selected: theme == iconTheme,
-                                    accent: accent.secondary,
+                                    accent: accentSecondary,
                                     previewApps: apps
                                         .take(3)
                                         .toList(growable: false),
@@ -680,7 +775,7 @@ class _StillmaxSettingsScreenState
                             Text(
                               'App font size',
                               style: AppTypography.labelMedium.copyWith(
-                                color: Colors.white70,
+                                color: cs.onSurfaceVariant,
                                 letterSpacing: 0.6,
                               ),
                             ),
@@ -692,7 +787,7 @@ class _StillmaxSettingsScreenState
                                 style: ButtonStyle(
                                   side: WidgetStatePropertyAll(
                                     BorderSide(
-                                      color: Colors.white.withValues(
+                                      color: cs.onSurface.withValues(
                                         alpha: 0.14,
                                       ),
                                     ),
@@ -702,11 +797,11 @@ class _StillmaxSettingsScreenState
                                         if (states.contains(
                                           WidgetState.selected,
                                         )) {
-                                          return accent.primary.withValues(
-                                            alpha: 0.24,
+                                          return accentPrimary.withValues(
+                                            alpha: isLight ? 0.16 : 0.24,
                                           );
                                         }
-                                        return Colors.white.withValues(
+                                        return cs.onSurface.withValues(
                                           alpha: 0.04,
                                         );
                                       }),
@@ -715,9 +810,11 @@ class _StillmaxSettingsScreenState
                                         if (states.contains(
                                           WidgetState.selected,
                                         )) {
-                                          return Colors.white;
+                                          return isLight
+                                              ? accentPrimary
+                                              : Colors.white;
                                         }
-                                        return Colors.white70;
+                                        return cs.onSurfaceVariant;
                                       }),
                                 ),
                                 segments: const [
@@ -757,12 +854,12 @@ class _StillmaxSettingsScreenState
                           icon: Icons.shield_outlined,
                           title: 'Privacy & About',
                           subtitle: 'Vault access and launcher details',
-                          accent: accent.primary,
+                          accent: accentPrimary,
                           scale: scale,
                           children: [
                             _GlassActionTile(
                               icon: Icons.lock_outline_rounded,
-                              accent: accent.secondary,
+                              accent: accentSecondary,
                               title: 'Black Box Vault',
                               subtitle: 'Tap media player 4x to unlock',
                               scale: scale,
@@ -778,7 +875,7 @@ class _StillmaxSettingsScreenState
                             _GlassDivider(),
                             _GlassActionTile(
                               icon: Icons.info_outline_rounded,
-                              accent: accent.primary,
+                              accent: accentPrimary,
                               title: 'Stillmax Launcher',
                               subtitle: 'Version 0.1.15',
                               scale: scale,
@@ -819,11 +916,18 @@ class _GlassSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final isLight = Theme.of(context).brightness == Brightness.light;
+    final isAmoled = cs.surface == Colors.black;
     return GlassCard(
       reducedBlur: true,
       accentTint: accent,
-      backgroundColor: AppColors.surfaceContainer.withValues(alpha: 0.56),
-      borderColor: Colors.white.withValues(alpha: 0.12),
+      backgroundColor: isLight
+          ? Colors.white.withValues(alpha: 0.78)
+          : (isAmoled
+                ? const Color(0xFF0A0A0D)
+                : AppColors.surfaceContainer.withValues(alpha: 0.56)),
+      borderColor: cs.onSurface.withValues(alpha: isLight ? 0.08 : 0.12),
       borderRadius: BorderRadius.circular(24),
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -849,7 +953,7 @@ class _GlassSection extends StatelessWidget {
                     Text(
                       title,
                       style: AppTypography.titleMedium.copyWith(
-                        color: Colors.white,
+                        color: cs.onSurface,
                         fontSize: 16 * scale,
                         fontWeight: FontWeight.w700,
                       ),
@@ -857,8 +961,8 @@ class _GlassSection extends StatelessWidget {
                     Text(
                       subtitle,
                       style: AppTypography.bodySmall.copyWith(
-                        color: AppColors.onSurfaceVariant.withValues(
-                          alpha: 0.78,
+                        color: cs.onSurfaceVariant.withValues(
+                          alpha: 0.82,
                         ),
                         fontSize: 11.5 * scale,
                       ),
@@ -910,7 +1014,7 @@ class _GlassDivider extends StatelessWidget {
     return Divider(
       height: 16,
       thickness: 0.7,
-      color: Colors.white.withValues(alpha: 0.08),
+      color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.09),
     );
   }
 }
@@ -936,6 +1040,7 @@ class _GlassActionTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     final row = Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
@@ -944,7 +1049,7 @@ class _GlassActionTile extends StatelessWidget {
             width: 36,
             height: 36,
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.06),
+              color: cs.onSurface.withValues(alpha: 0.06),
               borderRadius: BorderRadius.circular(11),
             ),
             child: Icon(icon, size: 18, color: accent),
@@ -957,7 +1062,7 @@ class _GlassActionTile extends StatelessWidget {
                 Text(
                   title,
                   style: AppTypography.bodyLarge.copyWith(
-                    color: AppColors.onSurface,
+                    color: cs.onSurface,
                     fontSize: 14.5 * scale,
                     fontWeight: FontWeight.w600,
                   ),
@@ -965,7 +1070,7 @@ class _GlassActionTile extends StatelessWidget {
                 Text(
                   subtitle,
                   style: AppTypography.bodySmall.copyWith(
-                    color: AppColors.onSurfaceVariant.withValues(alpha: 0.78),
+                    color: cs.onSurfaceVariant.withValues(alpha: 0.82),
                     fontSize: 12 * scale,
                   ),
                 ),
@@ -1037,7 +1142,7 @@ class _FavouriteRow extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: AppTypography.bodyLarge.copyWith(
-                color: AppColors.onSurface,
+                color: Theme.of(context).colorScheme.onSurface,
                 fontSize: 14.5 * scale,
                 fontWeight: FontWeight.w500,
               ),
@@ -1168,7 +1273,10 @@ class _HeaderWidgetSlotRow extends StatelessWidget {
               Text(
                 widgetId == null ? 'Empty' : 'Widget #$widgetId',
                 style: AppTypography.bodySmall.copyWith(
-                  color: AppColors.onSurfaceVariant.withValues(alpha: 0.78),
+                  color: Theme.of(context)
+                      .colorScheme
+                      .onSurfaceVariant
+                      .withValues(alpha: 0.82),
                   fontSize: 12 * scale,
                 ),
               ),
@@ -1275,6 +1383,7 @@ class _IconThemeCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(
@@ -1283,10 +1392,12 @@ class _IconThemeCard extends StatelessWidget {
         decoration: BoxDecoration(
           color: selected
               ? accent.withValues(alpha: 0.14)
-              : Colors.white.withValues(alpha: 0.05),
+              : cs.onSurface.withValues(alpha: 0.05),
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: selected ? accent : Colors.white.withValues(alpha: 0.10),
+            color: selected
+                ? accent
+                : cs.onSurface.withValues(alpha: 0.12),
             width: selected ? 1.6 : 1.0,
           ),
         ),
@@ -1309,7 +1420,7 @@ class _IconThemeCard extends StatelessWidget {
                               theme == AppIconTheme.fun ||
                                       theme == AppIconTheme.cute
                                   ? Colors.transparent
-                                  : Colors.white.withValues(alpha: 0.08),
+                                  : cs.onSurface.withValues(alpha: 0.08),
                         ),
                         clipBehavior: Clip.antiAlias,
                         child: _buildIconWithTheme(app),
@@ -1322,7 +1433,7 @@ class _IconThemeCard extends StatelessWidget {
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 12,
-                    color: selected ? Colors.white : Colors.white70,
+                    color: selected ? cs.onSurface : cs.onSurfaceVariant,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -1370,15 +1481,16 @@ class _AppPickerSheetState extends ConsumerState<_AppPickerSheet> {
         })
         .toList(growable: false);
 
+    final cs = Theme.of(context).colorScheme;
     return ClipRRect(
       borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
         child: Container(
           decoration: BoxDecoration(
-            color: AppColors.surfaceContainer.withValues(alpha: 0.86),
+            color: cs.surface.withValues(alpha: 0.92),
             borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+            border: Border.all(color: cs.onSurface.withValues(alpha: 0.14)),
           ),
           child: Column(
             children: [
@@ -1390,7 +1502,7 @@ class _AppPickerSheetState extends ConsumerState<_AppPickerSheet> {
                       width: 38,
                       height: 4,
                       decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.28),
+                        color: cs.onSurface.withValues(alpha: 0.25),
                         borderRadius: BorderRadius.circular(99),
                       ),
                     ),
@@ -1399,14 +1511,14 @@ class _AppPickerSheetState extends ConsumerState<_AppPickerSheet> {
                       onChanged: (value) =>
                           setState(() => _searchQuery = value),
                       style: AppTypography.bodyLarge.copyWith(
-                        color: AppColors.onSurface,
+                        color: cs.onSurface,
                         fontSize: 15 * scale,
                       ),
                       decoration: InputDecoration(
                         hintText: 'Search apps...',
                         prefixIcon: const Icon(Icons.search_rounded),
                         filled: true,
-                        fillColor: Colors.white.withValues(alpha: 0.06),
+                        fillColor: cs.onSurface.withValues(alpha: 0.06),
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(16),
                           borderSide: BorderSide.none,
@@ -1427,7 +1539,7 @@ class _AppPickerSheetState extends ConsumerState<_AppPickerSheet> {
                         height: 40,
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(10),
-                          color: Colors.white.withValues(alpha: 0.08),
+                          color: cs.onSurface.withValues(alpha: 0.08),
                         ),
                         clipBehavior: Clip.antiAlias,
                         child: app.icon.isNotEmpty
@@ -1447,7 +1559,7 @@ class _AppPickerSheetState extends ConsumerState<_AppPickerSheet> {
                       title: Text(
                         app.name,
                         style: AppTypography.bodyLarge.copyWith(
-                          color: AppColors.onSurface,
+                          color: cs.onSurface,
                           fontSize: 15 * scale,
                         ),
                       ),

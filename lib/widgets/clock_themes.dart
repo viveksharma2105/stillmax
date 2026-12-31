@@ -95,11 +95,21 @@ class ThemedClockFace extends StatelessWidget {
         primary: primary,
         secondary: secondary,
       ),
-      _ => _buildDigital(hh, mm, weight: FontWeight.w700),
+      _ => _buildDigital(
+        hh,
+        mm,
+        weight: FontWeight.w700,
+        minuteColor: Theme.of(context).colorScheme.onSurface,
+      ),
     };
   }
 
-  Widget _buildDigital(String hh, String mm, {required FontWeight weight}) {
+  Widget _buildDigital(
+    String hh,
+    String mm, {
+    required FontWeight weight,
+    required Color minuteColor,
+  }) {
     return Row(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.baseline,
@@ -120,7 +130,7 @@ class ThemedClockFace extends StatelessWidget {
           style: TextStyle(
             fontSize: 94,
             fontWeight: weight,
-            color: Colors.white,
+            color: minuteColor,
             height: 0.96,
             fontFeatures: const [FontFeature.tabularFigures()],
           ),

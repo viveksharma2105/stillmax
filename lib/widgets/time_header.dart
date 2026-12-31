@@ -189,7 +189,7 @@ class _TimeHeaderState extends ConsumerState<TimeHeader> {
         onTap: () => _pickWidgetForSlot(leftSlot),
         child: CustomPaint(
           painter: _DashedBorderPainter(
-            color: Colors.white.withValues(alpha: 0.3),
+            color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.25),
             strokeWidth: 2,
             dashWidth: 8,
             gapWidth: 4,
@@ -197,7 +197,7 @@ class _TimeHeaderState extends ConsumerState<TimeHeader> {
           ),
           child: Container(
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.05),
+              color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.05),
               borderRadius: BorderRadius.circular(12),
             ),
             alignment: Alignment.center,
@@ -207,14 +207,14 @@ class _TimeHeaderState extends ConsumerState<TimeHeader> {
                 Icon(
                   Icons.widgets_outlined,
                   size: 40,
-                  color: Colors.white.withValues(alpha: 0.4),
+                  color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.4),
                 ),
                 const SizedBox(height: 8),
                 Text(
                   'Add widget',
                   style: TextStyle(
                     fontSize: 14,
-                    color: Colors.white.withValues(alpha: 0.5),
+                    color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.5),
                   ),
                 ),
               ],
@@ -339,7 +339,10 @@ class _TimeHeaderState extends ConsumerState<TimeHeader> {
                                 style: TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.w400,
-                                  color: Colors.white.withValues(alpha: 0.58),
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurface
+                                      .withValues(alpha: 0.62),
                                   letterSpacing: 1.4,
                                 ),
                               ),
@@ -383,8 +386,11 @@ class _TimeHeaderState extends ConsumerState<TimeHeader> {
                 height: 8,
                 decoration: BoxDecoration(
                   color: active
-                      ? AppColors.secondary
-                      : Colors.white.withValues(alpha: 0.3),
+                      ? Theme.of(context).colorScheme.secondary
+                      : Theme.of(context)
+                            .colorScheme
+                            .onSurface
+                            .withValues(alpha: 0.28),
                   shape: BoxShape.circle,
                 ),
               );

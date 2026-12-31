@@ -2,6 +2,24 @@ import 'package:flutter/material.dart';
 
 const int kMaxStarredApps = 7;
 
+enum StillmaxThemeMode {
+  light,
+  dark,
+  amoled;
+
+  String get label => switch (this) {
+    StillmaxThemeMode.light => 'Light',
+    StillmaxThemeMode.dark => 'Dark',
+    StillmaxThemeMode.amoled => 'AMOLED',
+  };
+}
+
+StillmaxThemeMode parseStillmaxThemeMode(String? raw) => switch (raw) {
+  'light' => StillmaxThemeMode.light,
+  'amoled' => StillmaxThemeMode.amoled,
+  _ => StillmaxThemeMode.dark,
+};
+
 enum AppIconTheme {
   defaultTheme, // no filter — original icon colors
   dark, // desaturated + darkened — icons look dark/muted
@@ -218,9 +236,73 @@ class AppRadius {
 // THEME DATA
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-ThemeData buildAppTheme({double fontScaleFactor = 1.0}) {
+ThemeData buildAppTheme({
+  double fontScaleFactor = 1.0,
+  StillmaxThemeMode mode = StillmaxThemeMode.dark,
+}) {
+  final isLight = mode == StillmaxThemeMode.light;
+  final isAmoled = mode == StillmaxThemeMode.amoled;
+
+  final ColorScheme colorScheme = isLight
+      ? const ColorScheme.light(
+          primary: Color(0xFF5B4BDB),
+          onPrimary: Colors.white,
+          primaryContainer: Color(0xFFE4E0FF),
+          onPrimaryContainer: Color(0xFF1E1168),
+          secondary: Color(0xFF007B8F),
+          onSecondary: Colors.white,
+          secondaryContainer: Color(0xFFCFF4FA),
+          onSecondaryContainer: Color(0xFF00363E),
+          tertiary: Color(0xFFB55D1E),
+          onTertiary: Colors.white,
+          error: Color(0xFFBA1A1A),
+          onError: Colors.white,
+          surface: Color(0xFFFFFFFF),
+          onSurface: Color(0xFF14151B),
+          surfaceContainerHighest: Color(0xFFE2E5EE),
+          onSurfaceVariant: Color(0xFF565A69),
+          outline: Color(0xFF7B7F8F),
+          outlineVariant: Color(0xFFD0D4E0),
+        )
+      : ColorScheme.dark(
+          primary: AppColors.primary,
+          onPrimary: AppColors.onPrimary,
+          primaryContainer: AppColors.primaryContainer,
+          onPrimaryContainer: AppColors.onPrimaryContainer,
+          secondary: AppColors.secondary,
+          onSecondary: AppColors.onSecondary,
+          secondaryContainer: AppColors.secondaryContainer,
+          onSecondaryContainer: AppColors.onSecondaryContainer,
+          tertiary: AppColors.tertiary,
+          onTertiary: AppColors.onTertiary,
+          tertiaryContainer: AppColors.tertiaryContainer,
+          onTertiaryContainer: AppColors.onTertiaryContainer,
+          error: AppColors.error,
+          onError: AppColors.onError,
+          errorContainer: AppColors.errorContainer,
+          onErrorContainer: AppColors.onErrorContainer,
+          surface: isAmoled ? Colors.black : AppColors.surface,
+          onSurface: AppColors.onSurface,
+          surfaceContainerHighest: isAmoled
+              ? const Color(0xFF121216)
+              : AppColors.surfaceContainerHighest,
+          onSurfaceVariant: AppColors.onSurfaceVariant,
+          outline: AppColors.outline,
+          outlineVariant: AppColors.outlineVariant,
+          inverseSurface: AppColors.inverseSurface,
+          onInverseSurface: AppColors.inverseOnSurface,
+          inversePrimary: AppColors.inversePrimary,
+        );
+
+  final scaffoldBg = isLight
+      ? const Color(0xFFF4F5FA)
+      : (isAmoled ? Colors.black : AppColors.background);
+
   TextTheme scaled(TextTheme theme) => theme
-      .apply(bodyColor: AppColors.onSurface, displayColor: AppColors.onSurface)
+      .apply(
+        bodyColor: colorScheme.onSurface,
+        displayColor: colorScheme.onSurface,
+      )
       .copyWith(
         displayLarge: AppTypography.displayLarge.copyWith(
           fontSize: 64 * fontScaleFactor,
@@ -265,39 +347,15 @@ ThemeData buildAppTheme({double fontScaleFactor = 1.0}) {
 
   return ThemeData(
     useMaterial3: true,
-    brightness: Brightness.dark,
-    colorScheme: const ColorScheme.dark(
-      primary: AppColors.primary,
-      onPrimary: AppColors.onPrimary,
-      primaryContainer: AppColors.primaryContainer,
-      onPrimaryContainer: AppColors.onPrimaryContainer,
-      secondary: AppColors.secondary,
-      onSecondary: AppColors.onSecondary,
-      secondaryContainer: AppColors.secondaryContainer,
-      onSecondaryContainer: AppColors.onSecondaryContainer,
-      tertiary: AppColors.tertiary,
-      onTertiary: AppColors.onTertiary,
-      tertiaryContainer: AppColors.tertiaryContainer,
-      onTertiaryContainer: AppColors.onTertiaryContainer,
-      error: AppColors.error,
-      onError: AppColors.onError,
-      errorContainer: AppColors.errorContainer,
-      onErrorContainer: AppColors.onErrorContainer,
-      surface: AppColors.surface,
-      onSurface: AppColors.onSurface,
-      surfaceContainerHighest: AppColors.surfaceContainerHighest,
-      onSurfaceVariant: AppColors.onSurfaceVariant,
-      outline: AppColors.outline,
-      outlineVariant: AppColors.outlineVariant,
-      inverseSurface: AppColors.inverseSurface,
-      onInverseSurface: AppColors.inverseOnSurface,
-      inversePrimary: AppColors.inversePrimary,
-    ),
-    scaffoldBackgroundColor: AppColors.background,
+    brightness: isLight ? Brightness.light : Brightness.dark,
+    colorScheme: colorScheme,
+    scaffoldBackgroundColor: scaffoldBg,
     textTheme: scaled(const TextTheme()),
-    iconTheme: const IconThemeData(color: AppColors.onSurface, size: 24),
+    iconTheme: IconThemeData(color: colorScheme.onSurface, size: 24),
     cardTheme: CardThemeData(
-      color: AppColors.surfaceContainer,
+      color: isLight
+          ? Colors.white
+          : (isAmoled ? const Color(0xFF0A0A0D) : AppColors.surfaceContainer),
       elevation: 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadius.lg),
@@ -305,8 +363,8 @@ ThemeData buildAppTheme({double fontScaleFactor = 1.0}) {
     ),
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
-        backgroundColor: AppColors.primaryContainer,
-        foregroundColor: AppColors.onPrimaryContainer,
+        backgroundColor: colorScheme.primaryContainer,
+        foregroundColor: colorScheme.onPrimaryContainer,
         elevation: 0,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadius.md),
@@ -317,25 +375,29 @@ ThemeData buildAppTheme({double fontScaleFactor = 1.0}) {
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: AppColors.surfaceContainerLowest,
+      fillColor: isLight
+          ? const Color(0xFFE9ECF4)
+          : (isAmoled
+                ? const Color(0xFF0D0D12)
+                : AppColors.surfaceContainerLowest),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(AppRadius.full),
         borderSide: BorderSide(
-          color: AppColors.outlineVariant.withValues(alpha: 0.1),
+          color: colorScheme.outlineVariant.withValues(alpha: 0.25),
         ),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(AppRadius.full),
         borderSide: BorderSide(
-          color: AppColors.outlineVariant.withValues(alpha: 0.1),
+          color: colorScheme.outlineVariant.withValues(alpha: 0.25),
         ),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(AppRadius.full),
-        borderSide: const BorderSide(color: AppColors.primary, width: 2),
+        borderSide: BorderSide(color: colorScheme.primary, width: 2),
       ),
       contentPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-      hintStyle: AppTypography.bodyMedium.copyWith(color: AppColors.outline),
+      hintStyle: AppTypography.bodyMedium.copyWith(color: colorScheme.outline),
     ),
   );
 }

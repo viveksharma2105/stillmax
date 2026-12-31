@@ -443,6 +443,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final pro = ref.watch(proConfigProvider).valueOrNull;
+    final themeMode = parseStillmaxThemeMode(pro?.themeMode);
+    final isLight = themeMode == StillmaxThemeMode.light;
+    final isAmoled = themeMode == StillmaxThemeMode.amoled;
+    final cs = Theme.of(context).colorScheme;
+    final dockBg = isLight
+        ? Colors.white.withValues(alpha: 0.80)
+        : (isAmoled
+              ? const Color(0xCC060608)
+              : const Color(0xB814141C));
+    final dockBorder = cs.onSurface.withValues(alpha: isLight ? 0.12 : 0.16);
     final focusMode = pro?.focusMode ?? FocusMode.all;
     final distractionPkgs = pro?.distractionPackages ?? const <String>{};
     final reducedBlur = pro?.reducedBlurMode ?? false;
@@ -544,26 +554,40 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   : LiquidAuroraBackground(
                       primary: accent.primary,
                       secondary: accent.secondary,
-                      opacity: showAurora ? 1.0 : 0.0,
+                      opacity: isAmoled ? 0.0 : (showAurora ? 1.0 : 0.0),
                     ),
             ),
           ),
-          Positioned.fill(
-            child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Colors.black.withValues(alpha: accent.topScrimAlpha),
-                      Colors.black.withValues(alpha: 0.44),
-                    ],
+          if (!isAmoled || hasValidWallpaper)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: isLight
+                          ? [
+                              Colors.white.withValues(
+                                alpha: hasValidWallpaper ? 0.62 : 0.0,
+                              ),
+                              Colors.white.withValues(
+                                alpha: hasValidWallpaper ? 0.78 : 0.0,
+                              ),
+                            ]
+                          : [
+                              Colors.black.withValues(
+                                alpha: isAmoled ? 0.65 : accent.topScrimAlpha,
+                              ),
+                              Colors.black.withValues(
+                                alpha: isAmoled ? 0.82 : 0.44,
+                              ),
+                            ],
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
           Scaffold(
             backgroundColor: Colors.transparent,
             body: GestureDetector(
@@ -673,8 +697,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                             style: TextStyle(
                                               fontSize: 11,
                                               fontWeight: FontWeight.w600,
-                                              color: Colors.white.withValues(
-                                                alpha: 0.35,
+                                              color: cs.onSurface.withValues(
+                                                alpha: 0.45,
                                               ),
                                               letterSpacing: 1.0,
                                             ),
@@ -697,8 +721,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                       child: Container(
                                         padding: const EdgeInsets.all(12),
                                         decoration: BoxDecoration(
-                                          color: Colors.white.withValues(
-                                            alpha: 0.05,
+                                          color: cs.onSurface.withValues(
+                                            alpha: 0.06,
                                           ),
                                           borderRadius: BorderRadius.circular(
                                             12,
@@ -708,8 +732,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                           'No favourites yet. Long-press any app to pin, or open sidebar ⚙ / Pro Studio.',
                                           style: TextStyle(
                                             fontSize: 12 * scale,
-                                            color: Colors.white.withValues(
-                                              alpha: 0.45,
+                                            color: cs.onSurface.withValues(
+                                              alpha: 0.55,
                                             ),
                                             fontStyle: FontStyle.italic,
                                           ),
@@ -748,8 +772,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                     child: Container(
                                       padding: const EdgeInsets.all(12),
                                       decoration: BoxDecoration(
-                                        color: Colors.white.withValues(
-                                          alpha: 0.05,
+                                        color: cs.onSurface.withValues(
+                                          alpha: 0.06,
                                         ),
                                         borderRadius: BorderRadius.circular(12),
                                       ),
@@ -757,8 +781,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                         'No apps available',
                                         style: TextStyle(
                                           fontSize: 12 * scale,
-                                          color: Colors.white.withValues(
-                                            alpha: 0.45,
+                                          color: cs.onSurface.withValues(
+                                            alpha: 0.55,
                                           ),
                                           fontStyle: FontStyle.italic,
                                         ),
@@ -785,8 +809,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                               style: TextStyle(
                                                 fontSize: 11,
                                                 fontWeight: FontWeight.w600,
-                                                color: Colors.white.withValues(
-                                                  alpha: 0.35,
+                                                color: cs.onSurface.withValues(
+                                                  alpha: 0.45,
                                                 ),
                                                 letterSpacing: 1.0,
                                               ),
@@ -901,10 +925,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                       blurIntensity: 0,
                                       reducedBlur: true,
                                       accentTint: accent.primary,
-                                      backgroundColor: const Color(0xB814141C),
-                                      borderColor: Colors.white.withValues(
-                                        alpha: 0.16,
-                                      ),
+                                      backgroundColor: dockBg,
+                                      borderColor: dockBorder,
                                       padding: const EdgeInsets.symmetric(
                                         horizontal: 14,
                                         vertical: 12,
@@ -927,7 +949,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                               overflow: TextOverflow.ellipsis,
                                               style: TextStyle(
                                                 fontSize: 13,
-                                                color: Colors.white.withValues(
+                                                color: cs.onSurface.withValues(
                                                   alpha: 0.78,
                                                 ),
                                               ),
@@ -948,12 +970,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                         ? accent.primary
                                         : accent.secondary,
                                     backgroundColor: focusMode == FocusMode.all
-                                        ? const Color(0xB814141C)
+                                        ? dockBg
                                         : accent.secondary.withValues(
                                             alpha: 0.24,
                                           ),
                                     borderColor: focusMode == FocusMode.all
-                                        ? Colors.white.withValues(alpha: 0.16)
+                                        ? dockBorder
                                         : accent.secondary.withValues(
                                             alpha: 0.55,
                                           ),
@@ -972,7 +994,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                                       .filter_tilt_shift_rounded),
                                       size: 20,
                                       color: focusMode == FocusMode.all
-                                          ? Colors.white70
+                                          ? cs.onSurface.withValues(alpha: 0.72)
                                           : accent.secondary,
                                     ),
                                   ),
@@ -985,7 +1007,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                       blurIntensity: 0,
                                       reducedBlur: true,
                                       accentTint: accent.secondary,
-                                      backgroundColor: const Color(0xB814141C),
+                                      backgroundColor: dockBg,
                                       borderColor: accent.secondary.withValues(
                                         alpha: 0.38,
                                       ),
@@ -1008,10 +1030,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                     blurIntensity: 0,
                                     reducedBlur: true,
                                     accentTint: accent.primary,
-                                    backgroundColor: const Color(0xB814141C),
-                                    borderColor: Colors.white.withValues(
-                                      alpha: 0.16,
-                                    ),
+                                    backgroundColor: dockBg,
+                                    borderColor: dockBorder,
                                     padding: const EdgeInsets.all(12),
                                     onTap: _openProStudio,
                                     child: Icon(

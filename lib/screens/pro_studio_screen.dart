@@ -206,15 +206,18 @@ class _ProStudioScreenState extends ConsumerState<ProStudioScreen> {
     }
 
     final notifier = ref.read(proConfigProvider.notifier);
+    final themeMode = parseStillmaxThemeMode(pro.themeMode);
+    final isAmoled = themeMode == StillmaxThemeMode.amoled;
+    final cs = Theme.of(context).colorScheme;
 
     return Scaffold(
-      backgroundColor: AppColors.surfaceContainerLowest,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: Stack(
         children: [
           LiquidAuroraBackground(
             primary: accent.primary,
             secondary: accent.secondary,
-            opacity: pro.ambientAuroraEnabled ? 0.65 : 0.0,
+            opacity: isAmoled ? 0.0 : (pro.ambientAuroraEnabled ? 0.65 : 0.0),
           ),
           SafeArea(
             child: CustomScrollView(
@@ -226,7 +229,7 @@ class _ProStudioScreenState extends ConsumerState<ProStudioScreen> {
                   title: Text(
                     'Pro Studio',
                     style: AppTypography.headlineSmall.copyWith(
-                      color: Colors.white,
+                      color: cs.onSurface,
                     ),
                   ),
                   actions: [
