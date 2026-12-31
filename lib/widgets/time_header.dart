@@ -48,8 +48,6 @@ class _TimeHeaderState extends ConsumerState<TimeHeader> {
   int _mediaCardTapCount = 0;
   bool _isPlayPausePressed = false;
   Timer? _tapResetTimer;
-  Timer? _clockBadgeTimer;
-  String? _clockStyleBadge;
 
   @override
   void initState() {
@@ -60,23 +58,15 @@ class _TimeHeaderState extends ConsumerState<TimeHeader> {
   @override
   void dispose() {
     _tapResetTimer?.cancel();
-    _clockBadgeTimer?.cancel();
     _pageController.dispose();
     super.dispose();
   }
 
   Future<void> _cycleClockStyle(String currentStyle) async {
     unawaited(HapticFeedback.selectionClick());
-    final next = nextClockStyle(currentStyle);
-    await ref.read(settingsNotifierProvider).updateClockStyle(next);
-    if (!mounted) return;
-    _clockBadgeTimer?.cancel();
-    setState(() => _clockStyleBadge = labelForClockStyle(next));
-    _clockBadgeTimer = Timer(const Duration(milliseconds: 1200), () {
-      if (mounted) {
-        setState(() => _clockStyleBadge = null);
-      }
-    });
+    await ref
+        .read(settingsNotifierProvider)
+        .updateClockStyle(nextClockStyle(currentStyle));
   }
 
   Future<void> _pickWidgetForSlot(bool leftSlot) async {
@@ -537,35 +527,6 @@ class _TimeHeaderState extends ConsumerState<TimeHeader> {
                                   letterSpacing: 1.4,
                                 ),
                               ),
-                              if (_clockStyleBadge != null) ...[
-                                const SizedBox(height: 6),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: accent.secondary.withValues(
-                                      alpha: 0.18,
-                                    ),
-                                    borderRadius: BorderRadius.circular(999),
-                                    border: Border.all(
-                                      color: accent.secondary.withValues(
-                                        alpha: 0.45,
-                                      ),
-                                    ),
-                                  ),
-                                  child: Text(
-                                    _clockStyleBadge!,
-                                    style: TextStyle(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w700,
-                                      color: accent.secondary,
-                                      letterSpacing: 0.8,
-                                    ),
-                                  ),
-                                ),
-                              ],
                             ],
                           ),
                         ),
