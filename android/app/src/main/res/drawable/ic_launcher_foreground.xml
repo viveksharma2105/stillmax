@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <group
+        android:pivotX="256"
+        android:pivotY="256"
+        android:scaleX="0.86"
+        android:scaleY="0.86"
+        android:translateX="-4"
+        android:translateY="6">
+        <!-- Back card (rotated +9 deg) -->
+        <group
+            android:pivotX="278"
+            android:pivotY="208"
+            android:rotation="9">
+            <path
+                android:fillColor="#CBD5E1"
+                android:pathData="M206,128 H350 A34,34 0 0 1 384,162 V254 A34,34 0 0 1 350,288 H206 A34,34 0 0 1 172,254 V162 A34,34 0 0 1 206,128 Z" />
+        </group>
+
+        <!-- Middle accent card (rotated -4 deg) -->
+        <group
+            android:pivotX="260"
+            android:pivotY="252"
+            android:rotation="-4">
+            <path android:pathData="M186,164 H334 A38,38 0 0 1 372,202 V302 A38,38 0 0 1 334,340 H186 A38,38 0 0 1 148,302 V202 A38,38 0 0 1 186,164 Z">
+                <aapt:attr name="android:fillColor">
+                    <gradient
+                        android:endColor="#3730A3"
+                        android:endX="372"
+                        android:endY="340"
+                        android:startColor="#6366F1"
+                        android:startX="148"
+                        android:startY="164"
+                        android:type="linear" />
+                </aapt:attr>
+            </path>
+        </group>
+
+        <!-- Front obsidian launcher card -->
+        <path
+            android:fillColor="#111827"
+            android:pathData="M168,216 H344 A40,40 0 0 1 384,256 V344 A40,40 0 0 1 344,384 H168 A40,40 0 0 1 128,344 V256 A40,40 0 0 1 168,216 Z" />
+
+        <!-- Header bar -->
+        <path
+            android:fillColor="#F8FAFC"
+            android:pathData="M172,256 H276 A12,12 0 0 1 288,268 A12,12 0 0 1 276,280 H172 A12,12 0 0 1 160,268 A12,12 0 0 1 172,256 Z" />
+
+        <!-- Secondary bar -->
+        <path
+            android:fillColor="#94A3B8"
+            android:pathData="M169,298 H235 A9,9 0 0 1 244,307 A9,9 0 0 1 235,316 H169 A9,9 0 0 1 160,307 A9,9 0 0 1 169,298 Z" />
+
+        <!-- Accent dot -->
+        <path
+            android:fillColor="#38BDF8"
+            android:pathData="M332,250 A18,18 0 1 1 331.9,250 Z" />
+
+        <!-- Carousel indicator dots -->
+        <path
+            android:fillColor="#64748B"
+            android:pathData="M240,344 A6,6 0 1 1 239.9,344 Z" />
+        <path
+            android:fillColor="#F8FAFC"
+            android:pathData="M256,344 A6,6 0 1 1 255.9,344 Z" />
+        <path
+            android:fillColor="#64748B"
+            android:pathData="M272,344 A6,6 0 1 1 271.9,344 Z" />
+    </group>
+</vector>
