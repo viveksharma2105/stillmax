@@ -46,6 +46,9 @@ app.*.map.json
 
 # Android release signing
 /android/key.properties
+**/key.properties
 /android/keystore/
+/stillmax-credentials/
 *.jks
 *.keystore
+*.p12

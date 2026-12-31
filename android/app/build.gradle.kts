@@ -1,3 +1,4 @@
+import java.io.File
 import java.util.Properties
 
 plugins {
@@ -11,8 +12,14 @@ val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
 val hasReleaseKeystore = keystorePropertiesFile.exists()
 
+val requireReleaseSigning = System.getenv("REQUIRE_RELEASE_SIGNING") == "true"
+
 if (hasReleaseKeystore) {
     keystorePropertiesFile.inputStream().use(keystoreProperties::load)
+} else if (requireReleaseSigning) {
+    throw GradleException(
+        "Missing android/key.properties while REQUIRE_RELEASE_SIGNING=true."
+    )
 }
 
 android {
@@ -42,7 +49,10 @@ android {
             if (hasReleaseKeystore) {
                 keyAlias = keystoreProperties["keyAlias"] as String
                 keyPassword = keystoreProperties["keyPassword"] as String
-                storeFile = rootProject.file(keystoreProperties["storeFile"] as String)
+                val rawStoreFile = keystoreProperties["storeFile"] as String
+                storeFile = File(rawStoreFile).let {
+                    if (it.isAbsolute) it else rootProject.file(rawStoreFile)
+                }
                 storePassword = keystoreProperties["storePassword"] as String
             }
         }
@@ -50,6 +60,12 @@ android {
 
     buildTypes {
         release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
             signingConfig = if (hasReleaseKeystore) {
                 signingConfigs.getByName("release")
             } else {
