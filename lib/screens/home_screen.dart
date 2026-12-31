@@ -568,7 +568,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             backgroundColor: Colors.transparent,
             body: GestureDetector(
               behavior: HitTestBehavior.translucent,
-              onLongPress: _openStillmaxSettings,
               child: Column(
                 children: [
                   // ZONE 1 — Fixed header, never scrolls
@@ -706,7 +705,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                           ),
                                         ),
                                         child: Text(
-                                          'No favourites yet. Long-press any app or swipe right to pin.',
+                                          'No favourites yet. Long-press any app to pin, or open sidebar ⚙ / Pro Studio.',
                                           style: TextStyle(
                                             fontSize: 12 * scale,
                                             color: Colors.white.withValues(
